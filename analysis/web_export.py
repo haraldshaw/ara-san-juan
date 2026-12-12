@@ -110,13 +110,16 @@ def sonify_seismic_to_wav(
         Metadata dict including `gain_scale`, `audio_duration_s`, `real_duration_s`, `peak_norm`,
         `rms_norm`, `bytes`.
     """
-    arr = np.asarray(signal, dtype=np.float64)
+    arr_raw = np.asarray(signal)
+    if arr_raw.dtype == np.bool_:
+        raise ValueError("Input waveform must be numeric, not boolean")
+    arr = np.asarray(arr_raw, dtype=np.float64)
     if arr.ndim != 1 or arr.size < 16 or not np.all(np.isfinite(arr)):
         raise ValueError("Input waveform must be a finite 1D array with >= 16 samples")
-    if isinstance(target_fs, bool) or not isinstance(target_fs, (int, np.integer)):
+    if isinstance(target_fs, (bool, np.bool_)) or not isinstance(target_fs, (int, np.integer)):
         raise ValueError("target_fs must be a positive integer")
-    if any(isinstance(v, bool) for v in (fs, speedup, target_peak, fade_s)) or isinstance(
-        gain_scale, bool
+    if any(isinstance(v, (bool, np.bool_)) for v in (fs, speedup, target_peak, fade_s)) or isinstance(
+        gain_scale, (bool, np.bool_)
     ):
         raise ValueError("Numeric audio parameters must not be booleans")
     target_fs_int = int(target_fs)
@@ -133,10 +136,11 @@ def sonify_seismic_to_wav(
         raise ValueError("target_peak must lie in (0, 1]")
 
     # Remove residual DC offset before resampling (guard against overflow on extreme float64 arrays)
-    mean_val = float(np.mean(arr))
-    if not math.isfinite(mean_val):
-        raise ValueError("Waveform amplitude overflows float64 arithmetic")
-    arr = arr - mean_val
+    with np.errstate(over="ignore", invalid="ignore"):
+        mean_val = float(np.mean(arr))
+        if not math.isfinite(mean_val):
+            raise ValueError("Waveform amplitude overflows float64 arithmetic")
+        arr = arr - mean_val
     if not np.all(np.isfinite(arr)):
         raise ValueError("Centered waveform contains non-finite values")
     effective_fs = fs * speedup
@@ -185,9 +189,11 @@ def sonify_seismic_to_wav(
             raise ValueError("gain_scale must be finite and positive")
         scale = float(gain_scale)
 
-    scaled = np.clip(audio * scale, -0.99, 0.99)
-    if not np.all(np.isfinite(scaled)):
-        raise ValueError("Scaled audio contains non-finite values")
+    with np.errstate(over="ignore", invalid="ignore"):
+        raw_scaled = audio * scale
+    if not np.all(np.isfinite(raw_scaled)):
+        raise ValueError("Scaled audio overflowed float64 arithmetic")
+    scaled = np.clip(raw_scaled, -0.99, 0.99)
     pcm = np.rint(scaled * 32767.0).astype("<i2")
 
     out_wav.parent.mkdir(parents=True, exist_ok=True)
@@ -415,6 +421,31 @@ def _export_canyon_bathy_grid(bathy: dict, half_m: float = 3000.0, target_n: int
     }
 
 
+def _format_sci_unicode(val: float) -> str:
+    """Format small positive p-values like 1.33e-6 as '1.3×10⁻⁶'."""
+    if isinstance(val, (bool, np.bool_)) or not math.isfinite(float(val)) or float(val) < 0.0:
+        raise ValueError("p-value must be a finite non-negative float")
+    v = float(val)
+    if v == 0.0:
+        return "0.0"
+    exp = int(math.floor(math.log10(v)))
+    mant = v / (10.0**exp)
+    sup_map = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
+    return f"{mant:.1f}×10{str(exp).translate(sup_map)}"
+
+
+def _format_utc_1dec(iso_str: str) -> str:
+    """Format ISO UTC timestamp rounded to 0.1 s as 'HH:MM:SS.d UTC'."""
+    t_part = str(iso_str).split("T")[-1].rstrip("Z")
+    hh, mm, ss = t_part.split(":")
+    total_s = int(hh) * 3600 + int(mm) * 60 + float(ss)
+    rounded = round(total_s * 10.0) / 10.0
+    h = int(rounded // 3600) % 24
+    m = int((rounded % 3600) // 60)
+    s = rounded % 60.0
+    return f"{h:02d}:{m:02d}:{s:04.1f} UTC"
+
+
 def render_og_preview(
     out_png: Path,
     *,
@@ -422,12 +453,24 @@ def render_og_preview(
     z_shel: np.ndarray,
     cep_sep_m: float,
     cep_sep_se_m: float,
+    cep_p_value: float,
     shel_dist_km: float,
     shel_snr_1c: float,
+    shel_peak_utc: str,
     atlantis_closest_m: float,
     source_count: int,
 ) -> int:
     """Render an exact 1200x630 OpenGraph social preview card directly from live metrics."""
+    ts_all = np.asarray(t_shel, dtype=np.float64)
+    zs_all = np.asarray(z_shel, dtype=np.float64)
+    if ts_all.ndim != 1 or zs_all.ndim != 1 or ts_all.size != zs_all.size or ts_all.size == 0:
+        raise ValueError("t_shel and z_shel must be non-empty 1D arrays of equal length")
+    mask = (ts_all >= -75.0) & (ts_all <= 75.0) & np.isfinite(ts_all) & np.isfinite(zs_all)
+    if not np.any(mask):
+        raise ValueError("No finite waveform samples inside the [-75, +75] s preview window")
+    ts = ts_all[mask]
+    zs = zs_all[mask]
+
     fig = plt.figure(figsize=(12.0, 6.3), dpi=100, facecolor="#07111c")
     ax_bg = fig.add_axes([0.0, 0.0, 1.0, 1.0], facecolor="#07111c")
     ax_bg.set_xlim(0, 1200)
@@ -450,7 +493,7 @@ def render_og_preview(
 
     # Eyebrow, main headline, subtitle
     ax_bg.text(
-        76,
+        78,
         548,
         "OPEN-DATA FORENSIC GEOPHYSICS  ·  15 NOV 2017  ·  45°56'59\"S, 59°46'22\"W",
         color="#38bdf8",
@@ -459,7 +502,7 @@ def render_og_preview(
         fontweight="bold",
     )
     ax_bg.text(
-        76,
+        78,
         482,
         "ARA San Juan (S-42)",
         color="#eef4fa",
@@ -468,7 +511,7 @@ def render_og_preview(
         fontweight="bold",
     )
     ax_bg.text(
-        76,
+        78,
         440,
         "Reconstrucción sísmica, batimétrica y acústica abierta · Implosión vs. Torpedo",
         color="#9eb3c8",
@@ -477,11 +520,12 @@ def render_og_preview(
     )
 
     # 3 KPI stat boxes aligned exactly to the waveform frame (x=78..1122)
+    p_str = _format_sci_unicode(cep_p_value)
     kpis = [
         (
             78,
             f"{cep_sep_m:.2f} ± {cep_sep_se_m:.2f} m",
-            "Doble colapso del casco (p = 1.3×10⁻⁶)",
+            f"Doble colapso del casco (p = {p_str})",
             "#38bdf8",
         ),
         (
@@ -514,26 +558,24 @@ def render_og_preview(
         )
         ax_bg.text(x0 + 18, 334, lbl, color="#c2d4e6", fontsize=10.0, fontfamily="sans-serif")
 
-    # Embedded real II.SHEL St. Helena waveform plot (5,988 km)
+    # Embedded real II.SHEL St. Helena waveform plot with headroom below header text
     ax_wf = fig.add_axes([0.065, 0.145, 0.87, 0.305], facecolor="#060f19")
-    mask = (t_shel >= -75.0) & (t_shel <= 75.0)
-    ts = t_shel[mask]
-    zs = z_shel[mask]
-    ymax = max(1.0, float(np.max(np.abs(zs))) * 1.15)
+    ymax = max(1e-12, float(np.max(np.abs(zs))))
     ax_wf.axvspan(-10.0, 14.0, color="#34d399", alpha=0.10)
     ax_wf.axhline(0.0, color="#264361", linewidth=0.8)
     ax_wf.plot(ts, zs, color="#34d399", linewidth=1.05)
     ax_wf.set_xlim(-75.0, 75.0)
-    ax_wf.set_ylim(-ymax, ymax)
+    ax_wf.set_ylim(-ymax * 1.15, ymax * 1.60)
     ax_wf.set_xticks([])
     ax_wf.set_yticks([])
     for sp in ax_wf.spines.values():
         sp.set_color("#213a54")
         sp.set_linewidth(1.1)
+    peak_lbl = _format_utc_1dec(shel_peak_utc)
     ax_wf.text(
         0.015,
-        0.84,
-        "EarthScope / IRIS  II.SHEL (St. Helena Island, 5,987.8 km) · 15 Nov 2017 14:58:42.7 UTC · 2–9 Hz",
+        0.86,
+        f"EarthScope / IRIS  II.SHEL (St. Helena, {shel_dist_km:,.1f} km) · 15 Nov 2017 {peak_lbl} · 2–9 Hz",
         transform=ax_wf.transAxes,
         color="#9eb3c8",
         fontsize=10,
@@ -543,7 +585,7 @@ def render_og_preview(
 
     # Bottom provenance strip
     ax_bg.text(
-        76,
+        78,
         54,
         f"ES / EN Interactive Explorer  ·  Real 40× Seismic Audio  ·  {source_count} SHA-256 Verified Open Sources",
         color="#758da6",
@@ -555,6 +597,50 @@ def render_og_preview(
     fig.savefig(out_png, dpi=100, facecolor="#07111c")
     plt.close(fig)
     return int(out_png.stat().st_size)
+
+
+def stamp_site_url(index_html: Path, site_url: str) -> None:
+    """Stamp canonical absolute https:// OpenGraph and Twitter Card meta tags into docs/index.html."""
+    import re
+    from urllib.parse import urlparse
+
+    clean = str(site_url).strip().rstrip("/")
+    parsed = urlparse(clean)
+    if (
+        parsed.scheme != "https"
+        or not parsed.netloc
+        or "." not in parsed.netloc
+        or parsed.query
+        or parsed.fragment
+        or any(c in clean for c in (' ', '\t', '\r', '\n', '"', "'", '<', '>', '\\'))
+    ):
+        raise ValueError("site_url must be a clean absolute https:// base URL")
+    html = index_html.read_text(encoding="utf-8")
+    og_img = f"{clean}/og-preview.png"
+    block = (
+        f'  <!-- SOCIAL_META_START -->\n'
+        f'  <link rel="canonical" href="{clean}/">\n'
+        f'  <meta property="og:url" content="{clean}/">\n'
+        f'  <meta property="og:image" content="{og_img}">\n'
+        f'  <meta property="og:image:width" content="1200">\n'
+        f'  <meta property="og:image:height" content="630">\n'
+        f'  <meta property="og:image:alt" content="ARA San Juan (S-42): onda sísmica real en Isla Santa Elena (5.988 km), doble colapso de 35,65 m y sobrevuelo del R/V Atlantis a 85,4 m.">\n'
+        f'  <meta name="twitter:card" content="summary_large_image">\n'
+        f'  <meta name="twitter:title" content="ARA San Juan (S-42) · Reconstrucción Geofísica Interactiva">\n'
+        f'  <meta name="twitter:description" content="Escuchá los sismómetros reales a 6.000 km y probá con datos abiertos la física de implosión vs. torpedo.">\n'
+        f'  <meta name="twitter:image" content="{og_img}">\n'
+        f'  <!-- SOCIAL_META_END -->'
+    )
+
+    updated, n = re.subn(
+        r"  <!-- SOCIAL_META_START -->.*?  <!-- SOCIAL_META_END -->",
+        lambda _m: block,
+        html,
+        flags=re.S,
+    )
+    if n != 1:
+        raise ValueError(f"Expected SOCIAL_META_START/END markers in {index_html}")
+    index_html.write_text(updated, encoding="utf-8")
 
 
 def export_web_bundle(
@@ -575,8 +661,9 @@ def export_web_bundle(
     willis: dict,
     energy: dict,
     hyp_df: pd.DataFrame,
+    site_url: str | None = None,
 ) -> dict[str, Any]:
-    """Generate `docs/data.json` and 4 real sonified seismic `.wav` clips in `docs/audio/`."""
+    """Generate `docs/data.json`, `docs/data.js`, `docs/og-preview.png`, and 4 seismic WAV clips."""
     docs_dir.mkdir(parents=True, exist_ok=True)
     audio_dir = docs_dir / "audio"
     audio_dir.mkdir(parents=True, exist_ok=True)
@@ -1027,11 +1114,15 @@ def export_web_bundle(
         z_shel=z_shel_15,
         cep_sep_m=float(cep["doublet_sep_m"]),
         cep_sep_se_m=float(cep["doublet_sep_se_m"]),
+        cep_p_value=float(cep["p_value"]),
         shel_dist_km=float(shel["dist_km"]),
         shel_snr_1c=float(shel["snr_1c_nov15_ctrl_metric"]),
+        shel_peak_utc=str(shel["peak_utc"]),
         atlantis_closest_m=float(atc_row["closest_approach_m"]),
         source_count=manifest_count,
     )
+    if site_url is not None:
+        stamp_site_url(docs_dir / "index.html", site_url)
     return {
         "data_json_bytes": int(out_json.stat().st_size),
         "data_js_bytes": int(out_js.stat().st_size),

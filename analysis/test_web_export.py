@@ -102,6 +102,85 @@ class TestWebExport(unittest.TestCase):
                 web_export.sonify_seismic_to_wav(np.array([1e308, -1e308] * 32), 40.0, out)
             with self.assertRaises(ValueError):
                 web_export.sonify_seismic_to_wav(np.ones(64), True, out)  # type: ignore[arg-type]
+            # Regression tests for np.bool_, boolean signal array, and gain_scale overflow before clip
+            with self.assertRaises(ValueError):
+                web_export.sonify_seismic_to_wav(np.ones(64), np.bool_(True), out)  # type: ignore[arg-type]
+            with self.assertRaises(ValueError):
+                web_export.sonify_seismic_to_wav(np.ones(64), 40.0, out, gain_scale=np.bool_(True))  # type: ignore[arg-type]
+            with self.assertRaises(ValueError):
+                web_export.sonify_seismic_to_wav(np.array([True, False] * 32), 40.0, out)
+            with self.assertRaises(ValueError):
+                web_export.sonify_seismic_to_wav(
+                    np.array([1e200, -1e200] * 32), 40.0, out, gain_scale=1e308
+                )
+
+    def test_render_og_preview_and_stamp_site_url(self) -> None:
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as td:
+            out_png = Path(td) / "og.png"
+            t = np.linspace(-80.0, 80.0, 320)
+            z = 1e-6 * np.sin(2.0 * np.pi * 0.2 * t)  # sub-unit m/s scale must render cleanly
+            nbytes = web_export.render_og_preview(
+                out_png,
+                t_shel=t,
+                z_shel=z,
+                cep_sep_m=35.65,
+                cep_sep_se_m=1.97,
+                cep_p_value=1.33e-6,
+                shel_dist_km=5987.8,
+                shel_snr_1c=9.22,
+                shel_peak_utc="2017-11-15T14:58:42.69",
+                atlantis_closest_m=85.4,
+                source_count=54,
+            )
+            self.assertGreater(nbytes, 10000)
+            with Image.open(out_png) as im:
+                self.assertEqual(im.size, (1200, 630))
+            # Empty [-75, 75] window must raise clean ValueError
+            with self.assertRaises(ValueError):
+                web_export.render_og_preview(
+                    out_png,
+                    t_shel=np.linspace(100.0, 200.0, 100),
+                    z_shel=np.ones(100),
+                    cep_sep_m=35.65,
+                    cep_sep_se_m=1.97,
+                    cep_p_value=1.33e-6,
+                    shel_dist_km=5987.8,
+                    shel_snr_1c=9.22,
+                    shel_peak_utc="2017-11-15T14:58:42.69",
+                    atlantis_closest_m=85.4,
+                    source_count=54,
+                )
+            # stamp_site_url enforces absolute https:// and updates markers cleanly
+            tmp_html = Path(td) / "index.html"
+            tmp_html.write_text(
+                (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text(
+                    encoding="utf-8"
+                ),
+                encoding="utf-8",
+            )
+            for bad_url in (
+                "og-preview.png",
+                "http://example.github.io/ara-san-juan",
+                'https://example.github.io/a"b',
+                "https://example.github.io/ara?x=1",
+            ):
+                with self.assertRaises(ValueError):
+                    web_export.stamp_site_url(tmp_html, bad_url)
+            web_export.stamp_site_url(tmp_html, "https://example.github.io/ara-san-juan/")
+            # Calling twice must stay idempotent and replace cleanly
+            web_export.stamp_site_url(tmp_html, "https://example.github.io/ara-san-juan")
+            stamped = tmp_html.read_text(encoding="utf-8")
+            self.assertEqual(stamped.count('property="og:image"'), 1)
+            self.assertIn(
+                'property="og:image" content="https://example.github.io/ara-san-juan/og-preview.png"',
+                stamped,
+            )
+            self.assertIn(
+                'name="twitter:image" content="https://example.github.io/ara-san-juan/og-preview.png"',
+                stamped,
+            )
 
     def test_sanitize_json_enforces_strict_rfc8259_and_numpy_bool(self) -> None:
         raw = {
@@ -188,11 +267,14 @@ class TestWebExport(unittest.TestCase):
                     f"Expected {expected_len} entries in {lang_name}.{block_name}, got {n_items}",
                 )
 
-        # OpenGraph social preview card (1200x630) and favicon SVG
+        # OpenGraph social preview card (1200x630), favicon SVG, and OGP-compliant meta slot
         from PIL import Image
 
-        self.assertIn('property="og:image" content="og-preview.png"', html)
+        self.assertIn("<!-- SOCIAL_META_START -->", html)
         self.assertIn('name="twitter:card" content="summary_large_image"', html)
+        # Never ship an invalid relative og:image URL (OGP/Twitter require absolute https://)
+        self.assertNotIn('property="og:image" content="og-preview.png"', html)
+        self.assertNotIn('name="twitter:image" content="og-preview.png"', html)
         self.assertIn('href="favicon.svg"', html)
         self.assertTrue((docs_dir / "favicon.svg").is_file())
         og_path = docs_dir / "og-preview.png"

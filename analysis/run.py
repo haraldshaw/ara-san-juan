@@ -146,7 +146,12 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--no-web",
         action="store_true",
-        help="Skip regenerating docs/data.json, docs/data.js, and docs/audio/*.wav.",
+        help="Skip regenerating docs/data.json, docs/data.js, docs/og-preview.png, and docs/audio/*.wav.",
+    )
+    parser.add_argument(
+        "--site-url",
+        default=None,
+        help="Optional public https:// base URL (e.g. https://user.github.io/ara-san-juan) to stamp absolute OpenGraph/Twitter image URLs in docs/index.html.",
     )
     args = parser.parse_args(argv)
 
@@ -239,6 +244,7 @@ def main(argv: list[str] | None = None) -> None:
             willis=willis,
             energy=energy,
             hyp_df=hyp_df,
+            site_url=args.site_url,
         )
         print(
             f"Web export: docs/data.json ({web_info['data_json_bytes']:,} B) + "

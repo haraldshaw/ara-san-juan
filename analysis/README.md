@@ -11,6 +11,8 @@ python3 -m venv .venv
 .venv/bin/python analysis/run.py --verify
 # Abrir la web interactiva bilingüe localmente (o activar GitHub Pages en /docs):
 python3 -m http.server -d docs 8000
+# Al publicar en GitHub Pages, estampar las URL absolutas https:// de OpenGraph/Twitter:
+.venv/bin/python analysis/run.py --verify --site-url https://<usuario>.github.io/<repo>
 ```
 
 *(Nota para sistemas NixOS: si los wheels binarios de `numpy`/`scipy` requieren `libstdc++.so.6` y `libz.so.1`, exportar `LD_LIBRARY_PATH` apuntando a `gcc-lib/lib` y `zlib/lib` en `/nix/store`, o usar un `nix-shell` con los paquetes de Python.)*
@@ -29,7 +31,7 @@ python3 -m http.server -d docs 8000
 | [`figures.py`](figures.py) | Generación de las 5 láminas PNG finales en [`figures/`](../figures). |
 | [`web_export.py`](web_export.py) | Exportador determinista de [`docs/data.json`](../docs/data.json) / [`docs/data.js`](../docs/data.js) (JSON RFC 8259 estricto, grillas batimétricas, perfiles SOFAR preservando montes submarinos, trazas de *Atlantis* recortadas por Liang-Barsky), tarjeta social [`docs/og-preview.png`](../docs/og-preview.png) (`1200×630`) y 4 clips de audio WAV reales sonificados a 40× con ganancia pareada A/B (`II.SHEL` e `IU.TRQA`, 15 Nov vs. 01 Dic Mk 54). |
 | [`run.py`](run.py) | Orquestador único reproducible (soporta `--verify`, con fallo cerrado si falta `results/sources.sha256` o si muta un archivo determinista —incluidos los grids NetCDF de GMRT—, distinguiendo únicamente las APIs con encabezados dinámicos: StationXML, USGS, Open-Meteo y CAWCR NetCDF4; soporta `--no-web`). |
-| `test_*.py` | 32 pruebas unitarias y de regresión rápidas (~0,2 s) sobre validación de descargas/cabeceras binarias, geodesia, física de doblete/Willis-Cole, trazado de rayos 3D, coincidencia pareada 15–45 s, Rayleigh, DSP sísmico, sonificación WAV, recorte de segmentos, contrato frontend ES/EN e invariantes negativos. |
+| `test_*.py` | 33 pruebas unitarias y de regresión rápidas (~0,3 s, cero warnings) sobre validación de descargas/cabeceras binarias, geodesia, física de doblete/Willis-Cole, trazado de rayos 3D, coincidencia pareada 15–45 s, Rayleigh, DSP sísmico, sonificación WAV, tarjeta OpenGraph, recorte de segmentos, contrato frontend ES/EN e invariantes negativos. |
 
 ## Criterios metodológicos y salvedades
 

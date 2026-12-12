@@ -66,7 +66,7 @@
       timeline: [
         {
           cls: "amber",
-          time: "14 Nov · 23:42 ART (02:42 UTC)",
+          time: "14 Nov · 23:42 ART (15 Nov 02:42 UTC)",
           title: "Primer llamado: incendio en Baterías N.º 3",
           desc: "En superficie ventilando bajo temporal Mar 6 (olas de 5–7 m). Reporta ingreso de agua por ventilación, principio de incendio controlado, circuito dividido, rumbo 080° a 5 nudos.",
           src: "Anexo I Bicameral, p. 146",
@@ -83,28 +83,28 @@
           time: "15 Nov · 00:58 ART (03:58 UTC)",
           title: "Llamado comandante a comandante",
           desc: "El COFS cancela la patrulla y ordena regreso a Mar del Plata. El submarino informa olas rompiendo sobre la vela y fatiga; el COFS nunca ordena tránsito en superficie.",
-          src: "Anexo I Bicameral, p. 149",
+          src: "Anexo I Bicameral (2019)",
         },
         {
           cls: "",
           time: "15 Nov · 02:11–02:49 ART (05:11–05:49 UTC)",
           title: "Enlaces satelitales de datos (el «llamado de 800 s»)",
           desc: "Cuatro intentos Iridium de datos (incluyendo una sesión de 13,3 min / ~800 s a las 02:49 sin transmisión de archivos), lo que implica mástil expuesto en superficie o periscopio.",
-          src: "Anexo I Bicameral, p. 151",
+          src: "Anexo I Bicameral (2019)",
         },
         {
           cls: "",
           time: "15 Nov · 07:19 ART (10:19 UTC)",
           title: "Última comunicación de voz confirmada",
           desc: "A plano de periscopio (~18 m), rumbo 015°, 5 nudos en circuito dividido. Informa que bajarán a 40 m para descansar y luego inspeccionar el tanque de baterías.",
-          src: "Anexo I Bicameral, p. 153",
+          src: "Anexo I Bicameral (2019)",
         },
         {
           cls: "",
           time: "15 Nov · 08:36 ART (11:36 UTC)",
           title: "Último logon satelital Iridium",
           desc: "Última señal electrónica verificada por Iridium Corp. (intento de conexión de datos sin transmisión, coincidiendo con el relevo de guardia de las 08:00).",
-          src: "Iridium Corp. / Anexo I, p. 154",
+          src: "Iridium Corp. / Anexo I Bicameral (2019)",
         },
         {
           cls: "gap",
@@ -122,9 +122,9 @@
         },
         {
           cls: "",
-          time: "23 Nov – 05 Dic 2017",
+          time: "23 Nov – 28 Dic 2017",
           title: "Anomalía CTBTO, bomba Mk 54 y búsqueda en el cañón",
-          desc: "23 Nov: informe CTBTO. 01 Dic: carga real Mk 54 (~105 kg TNT) para calibrar. 04–05 Dic: contacto del buque chileno Cabo de Hornos (~940 m). Dic 2017: R/V Atlantis pasa a 85,4 m con píxel de 16,3 m.",
+          desc: "23 Nov: informe CTBTO. 01 Dic: carga real Mk 54 (~105 kg TNT) para calibrar. 04–05 Dic: contacto del buque chileno Cabo de Hornos (~940 m). 21–28 Dic: R/V Atlantis (AT39-02C) pasa a 85,4 m con píxel de 16,3 m.",
           src: "NOAA AT39-02C / Bicameral",
         },
         {
@@ -398,7 +398,7 @@
       timeline: [
         {
           cls: "amber",
-          time: "14 Nov · 23:42 ART (02:42 UTC)",
+          time: "14 Nov · 23:42 ART (15 Nov 02:42 UTC)",
           title: "First fault call: Battery Tank No. 3 fire",
           desc: "Surfaced ventilating in Sea State 6 storm (5–7 m waves). Reports seawater ingress via snorkel/ventilation, incipient fire controlled, split-circuit propulsion, course 080° at 5 kn.",
           src: "Bicameral Annex I, p. 146",
@@ -415,28 +415,28 @@
           time: "15 Nov · 00:58 ART (03:58 UTC)",
           title: "Commander-to-commander satellite call",
           desc: "Submarine Force Command (COFS) cancels patrol and orders return to base. Crew reports waves breaking over the sail and fatigue; COFS never orders surface transit.",
-          src: "Bicameral Annex I, p. 149",
+          src: "Bicameral Annex I (2019)",
         },
         {
           cls: "",
           time: "15 Nov · 02:11–02:49 ART (05:11–05:49 UTC)",
           title: "Iridium data links (the '800-second call')",
           desc: "Four Iridium data attempts (including a 13.3-min / ~800 s session at 02:49 with no payload transfer), indicating an exposed mast on the surface or at periscope depth.",
-          src: "Bicameral Annex I, p. 151",
+          src: "Bicameral Annex I (2019)",
         },
         {
           cls: "",
           time: "15 Nov · 07:19 ART (10:19 UTC)",
           title: "Last confirmed voice contact",
           desc: "Submerged at periscope depth (~18 m), course 015°, 5 kn on split circuit. Reports descending to 40 m to rest and then inspect the battery tank.",
-          src: "Bicameral Annex I, p. 153",
+          src: "Bicameral Annex I (2019)",
         },
         {
           cls: "",
           time: "15 Nov · 08:36 ART (11:36 UTC)",
           title: "Final Iridium satellite logon",
           desc: "Last electronic trace verified by Iridium Corp. (data logon attempt without payload transfer, coinciding with the 08:00 watch relief).",
-          src: "Iridium Corp. / Annex I, p. 154",
+          src: "Iridium Corp. / Bicameral Annex I (2019)",
         },
         {
           cls: "gap",
@@ -454,9 +454,9 @@
         },
         {
           cls: "",
-          time: "23 Nov – 05 Dec 2017",
+          time: "23 Nov – 28 Dec 2017",
           title: "CTBTO alert, Mk 54 blast & canyon search",
-          desc: "23 Nov: CTBTO advisory. 01 Dec: real Mk 54 calibration charge (~105 kg TNT). 04–05 Dec: Chilean R/V Cabo de Hornos contact (~940 m). Dec 2017: R/V Atlantis passes 85.4 m overhead with 16.3 m pixels.",
+          desc: "23 Nov: CTBTO advisory. 01 Dec: real Mk 54 calibration charge (~105 kg TNT). 04–05 Dec: Chilean R/V Cabo de Hornos contact (~940 m). 21–28 Dec: R/V Atlantis (AT39-02C) passes 85.4 m overhead with 16.3 m pixels.",
           src: "NOAA AT39-02C / Bicameral",
         },
         {
@@ -1410,9 +1410,13 @@
     ctx.fillText(t("y_delay"), 0, 0);
     ctx.restore();
 
-    // Spearfish torpedo flat isotropic prediction (clamped & separated from Mk 54 label near 60-65 m)
+    // Spearfish torpedo flat isotropic prediction & Dec 1 Mk 54 line:
+    // keep each label on its own outer side when the two horizontal lines are close (55-70 m)
     const yTorp = yMap(torpMs);
     const yDec = yMap(cep.dec01_mean_ms);
+    const nearDec = Math.abs(yTorp - yDec) < 26;
+    const torpAboveDec = yTorp < yDec;
+
     ctx.strokeStyle = "#fb7185";
     ctx.lineWidth = 2;
     ctx.setLineDash([6, 4]);
@@ -1423,8 +1427,7 @@
     ctx.setLineDash([]);
     ctx.fillStyle = "#fb7185";
     ctx.textAlign = "left";
-    const nearDec = Math.abs(yTorp - yDec) < 22;
-    const rawTorpY = nearDec ? yTorp + 14 : yTorp - 6;
+    const rawTorpY = nearDec && !torpAboveDec ? yTorp + 15 : yTorp - 6;
     const torpLblY = Math.max(pad.t + 12, Math.min(pad.t + ch - 6, rawTorpY));
     ctx.fillText(`${t("lbl_torp_pred")} (${state.torpDepthM} m): ${Math.round(torpMs)} ms`, pad.l + 6, torpLblY);
 
@@ -1436,7 +1439,9 @@
     ctx.lineTo(w - pad.r, yDec);
     ctx.stroke();
     ctx.fillStyle = "#fdba74";
-    ctx.fillText(`${t("lbl_dec01_mk54")}: ${fmt(cep.dec01_mean_ms, 0)} ± 1 ms`, pad.l + 6, yDec - 6);
+    const rawDecY = nearDec && torpAboveDec ? yDec + 15 : yDec - 6;
+    const decLblY = Math.max(pad.t + 12, Math.min(pad.t + ch - 6, rawDecY));
+    ctx.fillText(`${t("lbl_dec01_mk54")}: ${fmt(cep.dec01_mean_ms, 0)} ± 1 ms`, pad.l + 6, decLblY);
 
     // Isotropic mean of Nov 15
     const yIso = yMap(cep.isotropic_tau_ms);
@@ -2587,8 +2592,6 @@
   }
 
   function renderMythsAndMatrix() {
-    renderEditorialBlocks();
-
     const tbody = document.getElementById("hyp-table-body");
     const rows = state.data.hypotheses;
     const enVals = state.lang === "en" ? buildEnglishMeasuredValues(state.data) : null;
@@ -3007,6 +3010,10 @@
     btnEn.classList.toggle("active", state.lang === "en");
     btnEs.setAttribute("aria-pressed", String(state.lang === "es"));
     btnEn.setAttribute("aria-pressed", String(state.lang === "en"));
+    const navEl = document.querySelector(".nav-links");
+    if (navEl) {
+      navEl.setAttribute("aria-label", state.lang === "en" ? "Primary navigation" : "Navegación principal");
+    }
 
     document.querySelectorAll("[data-i18n]").forEach((el) => {
       const key = el.getAttribute("data-i18n");
