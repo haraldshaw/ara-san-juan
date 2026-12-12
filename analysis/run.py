@@ -154,6 +154,13 @@ def main(argv: list[str] | None = None) -> None:
         help="Optional public https:// base URL (e.g. https://user.github.io/ara-san-juan) to stamp absolute OpenGraph/Twitter image URLs in docs/index.html.",
     )
     args = parser.parse_args(argv)
+    if args.no_web and args.site_url is not None:
+        parser.error("--site-url cannot be combined with --no-web")
+    if args.site_url is not None:
+        try:
+            web_export.validate_site_url(args.site_url)
+        except ValueError as exc:
+            parser.error(f"invalid --site-url: {exc}")
 
     total_steps = 6 if args.no_web else 7
     cache_root = Path(os.getenv("ARSJ_CACHE", str(ROOT / "cache"))).resolve()

@@ -1410,12 +1410,9 @@
     ctx.fillText(t("y_delay"), 0, 0);
     ctx.restore();
 
-    // Spearfish torpedo flat isotropic prediction & Dec 1 Mk 54 line:
-    // keep each label on its own outer side when the two horizontal lines are close (55-70 m)
+    // Spearfish torpedo flat isotropic prediction & Dec 1 Mk 54 horizontal reference lines
     const yTorp = yMap(torpMs);
     const yDec = yMap(cep.dec01_mean_ms);
-    const nearDec = Math.abs(yTorp - yDec) < 26;
-    const torpAboveDec = yTorp < yDec;
 
     ctx.strokeStyle = "#fb7185";
     ctx.lineWidth = 2;
@@ -1425,23 +1422,14 @@
     ctx.lineTo(w - pad.r, yTorp);
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = "#fb7185";
-    ctx.textAlign = "left";
-    const rawTorpY = nearDec && !torpAboveDec ? yTorp + 15 : yTorp - 6;
-    const torpLblY = Math.max(pad.t + 12, Math.min(pad.t + ch - 6, rawTorpY));
-    ctx.fillText(`${t("lbl_torp_pred")} (${state.torpDepthM} m): ${Math.round(torpMs)} ms`, pad.l + 6, torpLblY);
 
-    // Dec 1 Mk 54 flat line + points
+    // Dec 1 Mk 54 flat line
     ctx.strokeStyle = "rgba(249,115,22,0.75)";
     ctx.lineWidth = 1.8;
     ctx.beginPath();
     ctx.moveTo(pad.l, yDec);
     ctx.lineTo(w - pad.r, yDec);
     ctx.stroke();
-    ctx.fillStyle = "#fdba74";
-    const rawDecY = nearDec && torpAboveDec ? yDec + 15 : yDec - 6;
-    const decLblY = Math.max(pad.t + 12, Math.min(pad.t + ch - 6, rawDecY));
-    ctx.fillText(`${t("lbl_dec01_mk54")}: ${fmt(cep.dec01_mean_ms, 0)} ± 1 ms`, pad.l + 6, decLblY);
 
     // Isotropic mean of Nov 15
     const yIso = yMap(cep.isotropic_tau_ms);
@@ -1513,6 +1501,43 @@
         ctx.fill();
       }
     });
+
+    // Draw reference-line labels AFTER curve/markers with dark pills & collision-free placement:
+    // - 55-70 m: separate Spearfish & Mk 54 onto opposite outer sides
+    // - 85-95 m (325-375 ms): right-align Spearfish above line (clear of left 340-354 ms markers)
+    // - 100-115 m (290-325 ms): left-align Spearfish below line (clear of right 314-320 ms markers)
+    const nearDec = Math.abs(yTorp - yDec) < 26;
+    const torpAboveDec = yTorp < yDec;
+    const drawChartPill = (text, color, align, anchorX, baseY) => {
+      ctx.font = "11px ui-monospace, monospace";
+      const tw = ctx.measureText(text).width;
+      const clampedY = Math.max(pad.t + 12, Math.min(pad.t + ch - 6, baseY));
+      const rx = align === "right" ? anchorX - tw - 4 : anchorX - 3;
+      ctx.fillStyle = "rgba(7, 17, 28, 0.86)";
+      ctx.fillRect(rx, clampedY - 10, tw + 7, 13);
+      ctx.fillStyle = color;
+      ctx.textAlign = align;
+      ctx.fillText(text, anchorX, clampedY);
+    };
+
+    const torpText = `${t("lbl_torp_pred")} (${state.torpDepthM} m): ${Math.round(torpMs)} ms`;
+    const decText = `${t("lbl_dec01_mk54")}: ${fmt(cep.dec01_mean_ms, 0)} ± 1 ms`;
+    let torpAlign = "left";
+    let torpX = pad.l + 6;
+    let rawTorpY = yTorp - 6;
+    if (nearDec && !torpAboveDec) {
+      rawTorpY = yTorp + 15;
+    } else if (torpMs >= 325 && torpMs <= 375) {
+      torpAlign = "right";
+      torpX = w - pad.r - 6;
+      rawTorpY = yTorp - 6;
+    } else if (torpMs >= 290 && torpMs < 325) {
+      rawTorpY = yTorp + 15;
+    }
+    const rawDecY = nearDec && torpAboveDec ? yDec + 15 : yDec - 6;
+    drawChartPill(torpText, "#fb7185", torpAlign, torpX, rawTorpY);
+    drawChartPill(decText, "#fdba74", "left", pad.l + 6, rawDecY);
+    ctx.textAlign = "left";
 
     cepGeom = { hitPoints };
 

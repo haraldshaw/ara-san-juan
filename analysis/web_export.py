@@ -111,8 +111,12 @@ def sonify_seismic_to_wav(
         `rms_norm`, `bytes`.
     """
     arr_raw = np.asarray(signal)
-    if arr_raw.dtype == np.bool_:
-        raise ValueError("Input waveform must be numeric, not boolean")
+    if (
+        arr_raw.dtype == np.bool_
+        or np.iscomplexobj(arr_raw)
+        or (arr_raw.dtype == object and any(isinstance(x, (bool, np.bool_)) for x in arr_raw.flat))
+    ):
+        raise ValueError("Input waveform must be real numeric, not boolean or complex")
     arr = np.asarray(arr_raw, dtype=np.float64)
     if arr.ndim != 1 or arr.size < 16 or not np.all(np.isfinite(arr)):
         raise ValueError("Input waveform must be a finite 1D array with >= 16 samples")
@@ -422,28 +426,39 @@ def _export_canyon_bathy_grid(bathy: dict, half_m: float = 3000.0, target_n: int
 
 
 def _format_sci_unicode(val: float) -> str:
-    """Format small positive p-values like 1.33e-6 as '1.3×10⁻⁶'."""
+    """Format finite non-negative p-values like 1.33e-6 as '1.3×10⁻⁶' without subnormal underflow."""
     if isinstance(val, (bool, np.bool_)) or not math.isfinite(float(val)) or float(val) < 0.0:
         raise ValueError("p-value must be a finite non-negative float")
     v = float(val)
     if v == 0.0:
         return "0.0"
-    exp = int(math.floor(math.log10(v)))
-    mant = v / (10.0**exp)
+    mant_str, exp_str = f"{v:.1e}".split("e")
+    exp_int = int(exp_str)
     sup_map = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
-    return f"{mant:.1f}×10{str(exp).translate(sup_map)}"
+    return f"{mant_str}×10{str(exp_int).translate(sup_map)}"
 
 
 def _format_utc_1dec(iso_str: str) -> str:
-    """Format ISO UTC timestamp rounded to 0.1 s as 'HH:MM:SS.d UTC'."""
-    t_part = str(iso_str).split("T")[-1].rstrip("Z")
-    hh, mm, ss = t_part.split(":")
-    total_s = int(hh) * 3600 + int(mm) * 60 + float(ss)
+    """Validate and format an ISO UTC timestamp rounded to 0.1 s as 'HH:MM:SS.d UTC'."""
+    s = str(iso_str).strip()
+    if s.endswith("Z"):
+        s = s[:-1]
+    elif s.endswith("+00:00") or s.endswith("-00:00"):
+        s = s[:-6]
+    t_part = s.split("T")[-1]
+    parts = t_part.split(":")
+    if len(parts) != 3:
+        raise ValueError(f"Invalid UTC timestamp: {iso_str!r}")
+    hh, mm = int(parts[0]), int(parts[1])
+    ss = float(parts[2])
+    if not (0 <= hh <= 23 and 0 <= mm <= 59 and math.isfinite(ss) and 0.0 <= ss < 60.0):
+        raise ValueError(f"Out-of-range UTC time components in {iso_str!r}")
+    total_s = hh * 3600 + mm * 60 + ss
     rounded = round(total_s * 10.0) / 10.0
     h = int(rounded // 3600) % 24
     m = int((rounded % 3600) // 60)
-    s = rounded % 60.0
-    return f"{h:02d}:{m:02d}:{s:04.1f} UTC"
+    sec = rounded % 60.0
+    return f"{h:02d}:{m:02d}:{sec:04.1f} UTC"
 
 
 def render_og_preview(
@@ -461,8 +476,35 @@ def render_og_preview(
     source_count: int,
 ) -> int:
     """Render an exact 1200x630 OpenGraph social preview card directly from live metrics."""
-    ts_all = np.asarray(t_shel, dtype=np.float64)
-    zs_all = np.asarray(z_shel, dtype=np.float64)
+    t_raw = np.asarray(t_shel)
+    z_raw = np.asarray(z_shel)
+    for arr_raw, name in ((t_raw, "t_shel"), (z_raw, "z_shel")):
+        if (
+            arr_raw.dtype == np.bool_
+            or np.iscomplexobj(arr_raw)
+            or (arr_raw.dtype == object and any(isinstance(x, (bool, np.bool_)) for x in arr_raw.flat))
+        ):
+            raise ValueError(f"{name} must be a real numeric array, not boolean or complex")
+    for val, name in (
+        (cep_sep_m, "cep_sep_m"),
+        (cep_sep_se_m, "cep_sep_se_m"),
+        (shel_dist_km, "shel_dist_km"),
+        (shel_snr_1c, "shel_snr_1c"),
+        (atlantis_closest_m, "atlantis_closest_m"),
+    ):
+        if isinstance(val, (bool, np.bool_)) or not math.isfinite(float(val)) or float(val) < 0.0:
+            raise ValueError(f"{name} must be a finite non-negative number")
+    if (
+        isinstance(source_count, (bool, np.bool_))
+        or not isinstance(source_count, (int, np.integer))
+        or int(source_count) < 0
+    ):
+        raise ValueError("source_count must be a non-negative integer")
+    p_str = _format_sci_unicode(cep_p_value)
+    peak_lbl = _format_utc_1dec(shel_peak_utc)
+
+    ts_all = np.asarray(t_raw, dtype=np.float64)
+    zs_all = np.asarray(z_raw, dtype=np.float64)
     if ts_all.ndim != 1 or zs_all.ndim != 1 or ts_all.size != zs_all.size or ts_all.size == 0:
         raise ValueError("t_shel and z_shel must be non-empty 1D arrays of equal length")
     mask = (ts_all >= -75.0) & (ts_all <= 75.0) & np.isfinite(ts_all) & np.isfinite(zs_all)
@@ -520,7 +562,6 @@ def render_og_preview(
     )
 
     # 3 KPI stat boxes aligned exactly to the waveform frame (x=78..1122)
-    p_str = _format_sci_unicode(cep_p_value)
     kpis = [
         (
             78,
@@ -558,20 +599,20 @@ def render_og_preview(
         )
         ax_bg.text(x0 + 18, 334, lbl, color="#c2d4e6", fontsize=10.0, fontfamily="sans-serif")
 
-    # Embedded real II.SHEL St. Helena waveform plot with headroom below header text
+    # Embedded real II.SHEL St. Helena waveform plot normalized to [-1, 1] (immune to float64 overflow)
     ax_wf = fig.add_axes([0.065, 0.145, 0.87, 0.305], facecolor="#060f19")
-    ymax = max(1e-12, float(np.max(np.abs(zs))))
+    ymax = float(np.max(np.abs(zs)))
+    zs_norm = zs / ymax if ymax > 0.0 else np.zeros_like(zs)
     ax_wf.axvspan(-10.0, 14.0, color="#34d399", alpha=0.10)
     ax_wf.axhline(0.0, color="#264361", linewidth=0.8)
-    ax_wf.plot(ts, zs, color="#34d399", linewidth=1.05)
+    ax_wf.plot(ts, zs_norm, color="#34d399", linewidth=1.05)
     ax_wf.set_xlim(-75.0, 75.0)
-    ax_wf.set_ylim(-ymax * 1.15, ymax * 1.60)
+    ax_wf.set_ylim(-1.15, 1.60)
     ax_wf.set_xticks([])
     ax_wf.set_yticks([])
     for sp in ax_wf.spines.values():
         sp.set_color("#213a54")
         sp.set_linewidth(1.1)
-    peak_lbl = _format_utc_1dec(shel_peak_utc)
     ax_wf.text(
         0.015,
         0.86,
@@ -599,36 +640,67 @@ def render_og_preview(
     return int(out_png.stat().st_size)
 
 
-def stamp_site_url(index_html: Path, site_url: str) -> None:
-    """Stamp canonical absolute https:// OpenGraph and Twitter Card meta tags into docs/index.html."""
+def validate_site_url(site_url: str) -> str:
+    """Validate and normalize a clean public https:// base URL without credentials, queries, or control chars."""
     import re
     from urllib.parse import urlparse
 
-    clean = str(site_url).strip().rstrip("/")
+    if not isinstance(site_url, str):
+        raise ValueError("site_url must be a string")
+    clean = site_url.strip().rstrip("/")
+    if not clean or any(ord(c) < 0x20 or ord(c) >= 0x7F or c in (' ', '"', "'", '<', '>', '\\', '&') for c in clean):
+        raise ValueError("site_url must be a clean ASCII https:// base URL without spaces, quotes, ampersands, or control chars")
     parsed = urlparse(clean)
     if (
         parsed.scheme != "https"
-        or not parsed.netloc
-        or "." not in parsed.netloc
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.params
         or parsed.query
         or parsed.fragment
-        or any(c in clean for c in (' ', '\t', '\r', '\n', '"', "'", '<', '>', '\\'))
     ):
-        raise ValueError("site_url must be a clean absolute https:// base URL")
+        raise ValueError("site_url must be a clean absolute https:// base URL without credentials, params, query, or fragment")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("site_url contains an invalid port") from exc
+    if port is not None and not (1 <= port <= 65535):
+        raise ValueError("site_url port must be in 1..65535")
+    host = parsed.hostname or ""
+    labels = host.split(".")
+    label_re = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$", re.IGNORECASE)
+    if len(labels) < 2 or not all(label_re.match(lbl) for lbl in labels):
+        raise ValueError("site_url must have a valid public DNS hostname")
+    return clean
+
+
+def stamp_site_url(index_html: Path, site_url: str, *, og_alt: str | None = None) -> None:
+    """Stamp canonical absolute https:// OpenGraph and Twitter Card meta tags into docs/index.html."""
+    import html as html_lib
+    import re
+
+    clean = validate_site_url(site_url)
     html = index_html.read_text(encoding="utf-8")
-    og_img = f"{clean}/og-preview.png"
+    esc_base = html_lib.escape(f"{clean}/", quote=True)
+    esc_img = html_lib.escape(f"{clean}/og-preview.png", quote=True)
+    alt_text = (
+        og_alt
+        if og_alt is not None
+        else "ARA San Juan (S-42): onda sísmica real en Isla Santa Elena (5.988 km), doble colapso de 35,65 m y sobrevuelo del R/V Atlantis a 85,4 m."
+    )
+    esc_alt = html_lib.escape(alt_text, quote=True)
     block = (
         f'  <!-- SOCIAL_META_START -->\n'
-        f'  <link rel="canonical" href="{clean}/">\n'
-        f'  <meta property="og:url" content="{clean}/">\n'
-        f'  <meta property="og:image" content="{og_img}">\n'
+        f'  <link rel="canonical" href="{esc_base}">\n'
+        f'  <meta property="og:url" content="{esc_base}">\n'
+        f'  <meta property="og:image" content="{esc_img}">\n'
         f'  <meta property="og:image:width" content="1200">\n'
         f'  <meta property="og:image:height" content="630">\n'
-        f'  <meta property="og:image:alt" content="ARA San Juan (S-42): onda sísmica real en Isla Santa Elena (5.988 km), doble colapso de 35,65 m y sobrevuelo del R/V Atlantis a 85,4 m.">\n'
+        f'  <meta property="og:image:alt" content="{esc_alt}">\n'
         f'  <meta name="twitter:card" content="summary_large_image">\n'
         f'  <meta name="twitter:title" content="ARA San Juan (S-42) · Reconstrucción Geofísica Interactiva">\n'
         f'  <meta name="twitter:description" content="Escuchá los sismómetros reales a 6.000 km y probá con datos abiertos la física de implosión vs. torpedo.">\n'
-        f'  <meta name="twitter:image" content="{og_img}">\n'
+        f'  <meta name="twitter:image" content="{esc_img}">\n'
         f'  <!-- SOCIAL_META_END -->'
     )
 
@@ -1122,7 +1194,14 @@ def export_web_bundle(
         source_count=manifest_count,
     )
     if site_url is not None:
-        stamp_site_url(docs_dir / "index.html", site_url)
+        dist_es = f"{float(shel['dist_km']):,.0f}".replace(",", ".")
+        sep_es = f"{float(cep['doublet_sep_m']):.2f}".replace(".", ",")
+        atl_es = f"{float(atc_row['closest_approach_m']):.1f}".replace(".", ",")
+        og_alt = (
+            f"ARA San Juan (S-42): onda sísmica real en Isla Santa Elena ({dist_es} km), "
+            f"doble colapso de {sep_es} m y sobrevuelo del R/V Atlantis a {atl_es} m."
+        )
+        stamp_site_url(docs_dir / "index.html", site_url, og_alt=og_alt)
     return {
         "data_json_bytes": int(out_json.stat().st_size),
         "data_js_bytes": int(out_js.stat().st_size),

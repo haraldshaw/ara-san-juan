@@ -91,6 +91,8 @@ python3 -m venv .venv
 .venv/bin/python -m unittest discover -s analysis -v
 .venv/bin/python analysis/run.py --verify
 python3 -m http.server -d docs 8000
+# Before deploying GitHub Pages, stamp absolute https:// OpenGraph/Twitter image URLs:
+.venv/bin/python analysis/run.py --verify --site-url https://<user>.github.io/<repo>
 ```
 
 [Full technical guide (`analysis/README.md`)](analysis/README.md) · [Interactive Web Explorer (`docs/`)](docs/index.html) · [SHA-256 Source Manifest](results/sources.sha256) · [MIT License](LICENSE)

@@ -111,18 +111,32 @@ class TestWebExport(unittest.TestCase):
                 web_export.sonify_seismic_to_wav(np.array([True, False] * 32), 40.0, out)
             with self.assertRaises(ValueError):
                 web_export.sonify_seismic_to_wav(
+                    np.array([True, False] * 32, dtype=object), 40.0, out
+                )
+            with self.assertRaises(ValueError):
+                web_export.sonify_seismic_to_wav(np.array([1.0 + 2.0j] * 32), 40.0, out)
+            with self.assertRaises(ValueError):
+                web_export.sonify_seismic_to_wav(
                     np.array([1e200, -1e200] * 32), 40.0, out, gain_scale=1e308
                 )
 
     def test_render_og_preview_and_stamp_site_url(self) -> None:
         from PIL import Image
 
+        # Formatters handle subnormals, mantissa rollover, +00:00, and reject out-of-range times
+        self.assertEqual(web_export._format_sci_unicode(5e-324), "4.9×10⁻³²⁴")
+        self.assertEqual(web_export._format_sci_unicode(9.96e-7), "1.0×10⁻⁶")
+        self.assertEqual(web_export._format_utc_1dec("2017-11-15T14:58:42.69+00:00"), "14:58:42.7 UTC")
+        for bad_ts in ("2017-11-15T25:00:00Z", "2017-11-15T-1:00:00Z", "not-a-time"):
+            with self.assertRaises(ValueError):
+                web_export._format_utc_1dec(bad_ts)
+
         with tempfile.TemporaryDirectory() as td:
             out_png = Path(td) / "og.png"
+            out_png_alt = Path(td) / "og_alt.png"
             t = np.linspace(-80.0, 80.0, 320)
             z = 1e-6 * np.sin(2.0 * np.pi * 0.2 * t)  # sub-unit m/s scale must render cleanly
-            nbytes = web_export.render_og_preview(
-                out_png,
+            base_kw = dict(
                 t_shel=t,
                 z_shel=z,
                 cep_sep_m=35.65,
@@ -134,25 +148,32 @@ class TestWebExport(unittest.TestCase):
                 atlantis_closest_m=85.4,
                 source_count=54,
             )
+            nbytes = web_export.render_og_preview(out_png, **base_kw)
             self.assertGreater(nbytes, 10000)
             with Image.open(out_png) as im:
                 self.assertEqual(im.size, (1200, 630))
-            # Empty [-75, 75] window must raise clean ValueError
-            with self.assertRaises(ValueError):
-                web_export.render_og_preview(
-                    out_png,
-                    t_shel=np.linspace(100.0, 200.0, 100),
-                    z_shel=np.ones(100),
-                    cep_sep_m=35.65,
-                    cep_sep_se_m=1.97,
-                    cep_p_value=1.33e-6,
-                    shel_dist_km=5987.8,
-                    shel_snr_1c=9.22,
-                    shel_peak_utc="2017-11-15T14:58:42.69",
-                    atlantis_closest_m=85.4,
-                    source_count=54,
-                )
-            # stamp_site_url enforces absolute https:// and updates markers cleanly
+            # Dynamic metrics must actually alter the rendered card (not hardcoded)
+            web_export.render_og_preview(
+                out_png_alt, **{**base_kw, "cep_p_value": 5e-324, "shel_dist_km": 1234.5, "source_count": 99}
+            )
+            self.assertNotEqual(out_png.read_bytes(), out_png_alt.read_bytes())
+            # Extreme float64 amplitude must normalize cleanly without RuntimeWarning overflow
+            web_export.render_og_preview(
+                out_png_alt, **{**base_kw, "z_shel": np.array([1e308, -1e308] * 160)}
+            )
+            # Negative invariants: empty window, NaN/Inf/negative metrics, bool arrays must raise
+            for bad_overrides in (
+                {"t_shel": np.linspace(100.0, 200.0, 320)},
+                {"z_shel": np.array([True, False] * 160)},
+                {"cep_sep_m": float("nan")},
+                {"shel_snr_1c": float("inf")},
+                {"source_count": -5},
+                {"source_count": True},
+            ):
+                with self.assertRaises(ValueError):
+                    web_export.render_og_preview(out_png, **{**base_kw, **bad_overrides})
+
+            # stamp_site_url enforces strict public https:// URLs and escapes attributes cleanly
             tmp_html = Path(td) / "index.html"
             tmp_html.write_text(
                 (Path(__file__).resolve().parent.parent / "docs" / "index.html").read_text(
@@ -165,14 +186,35 @@ class TestWebExport(unittest.TestCase):
                 "http://example.github.io/ara-san-juan",
                 'https://example.github.io/a"b',
                 "https://example.github.io/ara?x=1",
+                "https://user:pass@example.github.io/ara-san-juan",
+                "https://.",
+                "https://..",
+                "https://.com",
+                "https://example.",
+                "https://example.com:99999/repo",
+                "https://example.com:abc/repo",
+                "https://example.com/a;param=1",
+                "https://example.com/a&copy=1",
+                "https://example.com/a\x00b",
+                "https://example.com/a\x0bb",
+                "https://example.com/a\x7fb",
             ):
-                with self.assertRaises(ValueError):
+                with self.assertRaises(ValueError, msg=f"Should reject {bad_url!r}"):
                     web_export.stamp_site_url(tmp_html, bad_url)
             web_export.stamp_site_url(tmp_html, "https://example.github.io/ara-san-juan/")
             # Calling twice must stay idempotent and replace cleanly
-            web_export.stamp_site_url(tmp_html, "https://example.github.io/ara-san-juan")
+            web_export.stamp_site_url(
+                tmp_html,
+                "https://example.github.io/ara-san-juan",
+                og_alt='Test "quoted" & dynamic alt',
+            )
             stamped = tmp_html.read_text(encoding="utf-8")
             self.assertEqual(stamped.count('property="og:image"'), 1)
+            self.assertIn('name="twitter:card" content="summary_large_image"', stamped)
+            self.assertIn(
+                'property="og:image:alt" content="Test &quot;quoted&quot; &amp; dynamic alt"',
+                stamped,
+            )
             self.assertIn(
                 'property="og:image" content="https://example.github.io/ara-san-juan/og-preview.png"',
                 stamped,
@@ -181,6 +223,22 @@ class TestWebExport(unittest.TestCase):
                 'name="twitter:image" content="https://example.github.io/ara-san-juan/og-preview.png"',
                 stamped,
             )
+
+    def test_run_cli_rejects_bad_site_url_and_no_web_combo_before_mutating(self) -> None:
+        import contextlib
+        import io
+        import run as run_mod
+
+        for bad_argv in (
+            ["--no-web", "--site-url", "https://example.github.io/ara-san-juan"],
+            ["--verify", "--site-url", "http://bad.example.com"],
+            ["--verify", "--site-url", "https://user:pass@example.github.io/ara"],
+        ):
+            buf = io.StringIO()
+            with contextlib.redirect_stderr(buf):
+                with self.assertRaises(SystemExit) as ctx:
+                    run_mod.main(bad_argv)
+            self.assertEqual(ctx.exception.code, 2)
 
     def test_sanitize_json_enforces_strict_rfc8259_and_numpy_bool(self) -> None:
         raw = {
@@ -271,7 +329,7 @@ class TestWebExport(unittest.TestCase):
         from PIL import Image
 
         self.assertIn("<!-- SOCIAL_META_START -->", html)
-        self.assertIn('name="twitter:card" content="summary_large_image"', html)
+        self.assertIn('name="twitter:card" content="summary"', html)
         # Never ship an invalid relative og:image URL (OGP/Twitter require absolute https://)
         self.assertNotIn('property="og:image" content="og-preview.png"', html)
         self.assertNotIn('name="twitter:image" content="og-preview.png"', html)
