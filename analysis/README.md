@@ -1,6 +1,6 @@
 # Reproducción del análisis del ARA *San Juan* (S-42)
 
-Ejecutar desde la raíz del repositorio. El pipeline descarga de forma serial los 54 archivos de fuentes públicas abiertas (**`~59,5 MB` / `56,7 MiB`** totales en `cache/`, ignorado por Git; ~3 minutos desde caché vacía), valida cada respuesta antes de guardarla, calcula todos los modelos y verificación estadística, escribe 8 tablas CSV más el manifiesto de procedencia [`results/sources.sha256`](../results/sources.sha256) y regenera las 5 láminas PNG en [`figures/`](../figures). Probado en Python 3.13.
+Ejecutar desde la raíz del repositorio. El pipeline descarga de forma serial los 54 archivos de fuentes públicas abiertas (**`~59,5 MB` / `56,7 MiB`** totales en `cache/`, ignorado por Git; ~3 minutos desde caché vacía), valida cada respuesta antes de guardarla, calcula todos los modelos y verificación estadística, escribe 8 tablas CSV más el manifiesto de procedencia [`results/sources.sha256`](../results/sources.sha256), regenera las 5 láminas PNG en [`figures/`](../figures) y exporta el paquete estático de la web bilingüe ([`docs/data.json`](../docs/data.json) + 4 clips de audio WAV reales en [`docs/audio/`](../docs/audio)). Probado en Python 3.13.
 
 ```sh
 python3 -m venv .venv
@@ -9,6 +9,8 @@ python3 -m venv .venv
 .venv/bin/python analysis/run.py
 # Verificación de integridad SHA-256 contra results/sources.sha256:
 .venv/bin/python analysis/run.py --verify
+# Abrir la web interactiva bilingüe localmente (o activar GitHub Pages en /docs):
+python3 -m http.server -d docs 8000
 ```
 
 *(Nota para sistemas NixOS: si los wheels binarios de `numpy`/`scipy` requieren `libstdc++.so.6` y `libz.so.1`, exportar `LD_LIBRARY_PATH` apuntando a `gcc-lib/lib` y `zlib/lib` en `/nix/store`, o usar un `nix-shell` con los paquetes de Python.)*
@@ -25,8 +27,9 @@ python3 -m venv .venv
 | [`seismic.py`](seismic.py) | Deconvolución instrumental (StationXML) y rotación Z-R-T en MiniSEED reales: onda *T* en `II.SHEL` (pozo `00` + `10`, control unificado 1C de 8 días + 01 Dic, razón calibrada 3C), ondas `Pn/Pg` `3,5–5,0 Hz` en `IU.TRQA` e `II.EFI.00`, escaneo conjunto H2 con retardo pareado `15–45 s` calibrado con la Mk 54 del 01/12, y falsos positivos de control (`II.SUR`, sismo USGS Chile). |
 | [`physics.py`](physics.py) | Ajuste no lineal libre + test F + ΔBIC + *jackknife* de la anisotropía cepstral, ecuación de burbuja Willis-Cole (validación 01 Dic y torpedos), balance hidrostático $P \cdot V_{\text{aire}}$ (falsación de Bruce Rule) y dispersión gravitacional de restos. |
 | [`figures.py`](figures.py) | Generación de las 5 láminas PNG finales en [`figures/`](../figures). |
-| [`run.py`](run.py) | Orquestador único reproducible (soporta `--verify`, con fallo cerrado si falta `results/sources.sha256` o si muta un archivo determinista —incluidos los grids NetCDF de GMRT—, distinguiendo únicamente las APIs con encabezados dinámicos: StationXML, USGS, Open-Meteo y CAWCR NetCDF4). |
-| `test_*.py` | 27 pruebas unitarias y de regresión rápidas (~0,15 s) sobre validación de descargas/cabeceras binarias, geodesia, física de doblete/Willis-Cole, trazado de rayos 3D, coincidencia pareada 15–45 s, Rayleigh, DSP sísmico e invariantes negativos. |
+| [`web_export.py`](web_export.py) | Exportador determinista de [`docs/data.json`](../docs/data.json) / [`docs/data.js`](../docs/data.js) (JSON RFC 8259 estricto, grillas batimétricas, perfiles SOFAR, trazas de *Atlantis* recortadas por Liang-Barsky) y 4 clips de audio WAV reales sonificados a 40× con ganancia pareada A/B (`II.SHEL` e `IU.TRQA`, 15 Nov vs. 01 Dic Mk 54). |
+| [`run.py`](run.py) | Orquestador único reproducible (soporta `--verify`, con fallo cerrado si falta `results/sources.sha256` o si muta un archivo determinista —incluidos los grids NetCDF de GMRT—, distinguiendo únicamente las APIs con encabezados dinámicos: StationXML, USGS, Open-Meteo y CAWCR NetCDF4; soporta `--no-web`). |
+| `test_*.py` | 32 pruebas unitarias y de regresión rápidas (~0,2 s) sobre validación de descargas/cabeceras binarias, geodesia, física de doblete/Willis-Cole, trazado de rayos 3D, coincidencia pareada 15–45 s, Rayleigh, DSP sísmico, sonificación WAV, recorte de segmentos, contrato frontend ES/EN e invariantes negativos. |
 
 ## Criterios metodológicos y salvedades
 

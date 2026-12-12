@@ -16,13 +16,14 @@ import pandas as pd
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from analysis import bathymetry, fetch, figures, kinematics, physics, seismic, weather
+    from analysis import bathymetry, fetch, figures, kinematics, physics, seismic, weather, web_export
 else:
-    from . import bathymetry, fetch, figures, kinematics, physics, seismic, weather
+    from . import bathymetry, fetch, figures, kinematics, physics, seismic, weather, web_export
 
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS = ROOT / "results"
 FIGURES = ROOT / "figures"
+DOCS = ROOT / "docs"
 
 
 def build_hypotheses_matrix(
@@ -142,13 +143,18 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="Verify cached source files against committed results/sources.sha256 instead of overwriting it.",
     )
+    parser.add_argument(
+        "--no-web",
+        action="store_true",
+        help="Skip regenerating docs/data.json and docs/audio/*.wav for the interactive web app.",
+    )
     args = parser.parse_args(argv)
 
     cache_root = Path(os.getenv("ARSJ_CACHE", str(ROOT / "cache"))).resolve()
     RESULTS.mkdir(parents=True, exist_ok=True)
     FIGURES.mkdir(parents=True, exist_ok=True)
 
-    print("1/6 Fetching & validating public datasets...", flush=True)
+    print("1/7 Fetching & validating public datasets...", flush=True)
     files = fetch.prepare_all(cache_root=cache_root)
     manifest_path = RESULTS / "sources.sha256"
     if args.verify:
@@ -172,7 +178,7 @@ def main(argv: list[str] | None = None) -> None:
     else:
         write_source_manifest(files, cache_root, manifest_path)
 
-    print("2/6 Running WGS84 kinematics & position reconciliation...", flush=True)
+    print("2/7 Running WGS84 kinematics & position reconciliation...", flush=True)
     pos_df = kinematics.build_positions_table()
     dr_sens = kinematics.dead_reckoning_sensitivity()
     dr5 = kinematics.propagate_two_leg_dr(
@@ -180,18 +186,18 @@ def main(argv: list[str] | None = None) -> None:
     )
     pos_df.to_csv(RESULTS / "positions.csv", index=False, float_format="%.5f")
 
-    print("3/6 Running dual-reanalysis storm verification (ERA5 vs CAWCR)...", flush=True)
+    print("3/7 Running dual-reanalysis storm verification (ERA5 vs CAWCR)...", flush=True)
     storm = weather.analyze_storm(cache_root / "bathymetry")
     storm["hourly"].to_csv(RESULTS / "storm_nov2017.csv", index=False, float_format="%.4f")
 
-    print("4/6 Running NCEI EM122 canyon morphology, 3D sonar shadows & SOFAR profiles...", flush=True)
+    print("4/7 Running NCEI EM122 canyon morphology, 3D sonar shadows & SOFAR profiles...", flush=True)
     bathy = bathymetry.analyze_canyon_and_sonar(cache_root / "bathymetry")
     basin_df = bathymetry.analyze_basin_profiles(cache_root / "bathymetry")
     bathy["shadow_curves"].to_csv(RESULTS / "canyon_sonar.csv", index=False, float_format="%.4f")
     bathy["atlantis_passes"].to_csv(RESULTS / "atlantis_passes.csv", index=False, float_format="%.4f")
     basin_df.to_csv(RESULTS / "sofar_profiles.csv", index=False, float_format="%.4f")
 
-    print("5/6 Running open-seismic waveform processing & implosion vs explosion physics...", flush=True)
+    print("5/7 Running open-seismic waveform processing & implosion vs explosion physics...", flush=True)
     shel = seismic.analyze_shel_tphase(cache_root / "seismic")
     reg = seismic.analyze_regional_body_waves_and_h2(cache_root / "seismic")
     ctrl = seismic.analyze_negative_controls_and_catalog(cache_root / "seismic")
@@ -206,17 +212,43 @@ def main(argv: list[str] | None = None) -> None:
     hyp_df = build_hypotheses_matrix(cep, reg, shel, storm, bathy, pos_df, dr5)
     hyp_df.to_csv(RESULTS / "hypotheses_matrix.csv", index=False)
 
-    print("6/6 Rendering all five publication plates...", flush=True)
+    print("6/7 Rendering all five publication plates...", flush=True)
     figures.plot_kinematics(cache_root, pos_df, dr_sens, FIGURES / "sanjuan-kinematics.png")
     figures.plot_storm(storm, FIGURES / "sanjuan-storm.png")
     figures.plot_canyon_and_sonar(cache_root, bathy, FIGURES / "sanjuan-canyon-sonar.png")
     figures.plot_seismic(cache_root, shel, reg, ctrl, basin_df, FIGURES / "sanjuan-seismic.png")
     figures.plot_implosion_vs_torpedo(cep, willis, energy, reg, FIGURES / "sanjuan-implosion-vs-torpedo.png")
 
+    if not args.no_web:
+        print("7/7 Exporting interactive web bundle (docs/data.json + sonified WAVs)...", flush=True)
+        web_info = web_export.export_web_bundle(
+            docs_dir=DOCS,
+            cache_root=cache_root,
+            manifest_path=manifest_path,
+            pos_df=pos_df,
+            dr5=dr5,
+            dr_sens=dr_sens,
+            storm=storm,
+            bathy=bathy,
+            basin_df=basin_df,
+            shel=shel,
+            reg=reg,
+            ctrl=ctrl,
+            cep=cep,
+            willis=willis,
+            energy=energy,
+            hyp_df=hyp_df,
+        )
+        print(
+            f"Web export: docs/data.json ({web_info['data_json_bytes']:,} B) + "
+            f"{len(web_info['audio_files'])} real seismic WAV clips.",
+            flush=True,
+        )
+
     if args.verify:
-        print("Done! Verified sources.sha256 and rebuilt 5 plates and 8 CSV tables.", flush=True)
+        print("Done! Verified sources.sha256 and rebuilt 5 plates, 8 CSV tables, and web bundle.", flush=True)
     else:
-        print("Done! Rebuilt 5 plates, 8 CSV tables, and sources.sha256.", flush=True)
+        print("Done! Rebuilt 5 plates, 8 CSV tables, web bundle, and sources.sha256.", flush=True)
 
 
 if __name__ == "__main__":

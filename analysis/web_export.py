@@ -1,0 +1,799 @@
+"""Export deterministic JSON data and real sonified seismic WAV clips for the web app.
+
+Every number, waveform, bathymetry cell, and audio clip written into `docs/` is derived
+directly from the verified scientific pipeline (`analysis/run.py`) and SHA-256-checked
+cached public datasets—zero hand-copied constants and strict RFC 8259 JSON (`allow_nan=False`).
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import wave
+from fractions import Fraction
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+from scipy.signal import resample_poly
+
+from . import bathymetry, kinematics
+from obspy import UTCDateTime
+from .constants import (
+    COMODORO_LAT,
+    COMODORO_LON,
+    DEC01_LAT,
+    DEC01_LON,
+    DEC01_ORIGIN_ISO_VERGOZ,
+    DEBRIS_FIELD_M,
+    EVENT_ORIGIN_ISO_VERGOZ,
+    MAR_DEL_PLATA_LAT,
+    MAR_DEL_PLATA_LON,
+    PORT_STANLEY_LAT,
+    PORT_STANLEY_LON,
+    SOFAR_SPEED_M_S,
+    TR1700_BEAM_M,
+    TR1700_COMPRESSIBLE_AIR_RANGE_M3,
+    TR1700_CRUSH_DEPTH_RANGE_M,
+    TR1700_LENGTH_M,
+    TR1700_SUBMERGED_DISPLACEMENT_M3,
+    WILLIS_K_SI,
+    WRECK_DEPTH_ARMADA_M,
+    WRECK_DEPTH_ROV_MAX_M,
+    WRECK_DEPTH_ROV_MIN_M,
+    WRECK_LAT,
+    WRECK_LON,
+)
+from .seismic import STATION_COORDS
+
+
+def _clean_float(val: Any, ndigits: int = 3) -> float | None:
+    """Convert numeric value to finite rounded float, or None for NaN/Inf."""
+    if val is None:
+        return None
+    f = float(val)
+    if not math.isfinite(f):
+        return None
+    return round(f, ndigits)
+
+
+def _sanitize_json(obj: Any) -> Any:
+    """Recursively ensure strict RFC 8259 JSON compatibility (no NaN/Inf, native types)."""
+    if isinstance(obj, dict):
+        return {str(k): _sanitize_json(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_sanitize_json(v) for v in obj]
+    if isinstance(obj, (np.integer,)):
+        return int(obj)
+    if isinstance(obj, (np.floating, float)):
+        f = float(obj)
+        return f if math.isfinite(f) else None
+    if isinstance(obj, np.ndarray):
+        return _sanitize_json(obj.tolist())
+    return obj
+
+
+def sonify_seismic_to_wav(
+    signal: np.ndarray,
+    fs: float,
+    out_wav: Path,
+    *,
+    speedup: float = 40.0,
+    target_fs: int = 8000,
+    gain_scale: float | None = None,
+    target_peak: float = 0.88,
+    fade_s: float = 0.04,
+) -> dict[str, float | int | str]:
+    """Time-compress a real filtered seismogram into an audible 16-bit mono PCM WAV file.
+
+    Args:
+        signal: Real bandpassed waveform samples (finite 1D array).
+        fs: Original seismic sample rate in Hz (e.g., 40.0 Hz).
+        out_wav: Output `.wav` path.
+        speedup: Time-compression factor (40.0 maps 2-9 Hz to 80-360 Hz).
+        target_fs: Output audio sample rate in Hz (default 8000 Hz, Nyquist 4000 Hz).
+        gain_scale: Optional fixed linear gain applied before int16 quantization so A/B
+            comparisons (e.g., Nov 15 vs Dec 1 at the same station) preserve honest
+            relative loudness. When None, scales signal peak to `target_peak`.
+        target_peak: Target normalized amplitude in (0, 1] when `gain_scale` is None.
+        fade_s: Raised-cosine fade-in/out duration in output seconds.
+
+    Returns:
+        Metadata dict including `gain_scale`, `duration_s`, `real_duration_s`, `peak_norm`,
+        `rms_norm`, `bytes`.
+    """
+    arr = np.asarray(signal, dtype=np.float64)
+    if arr.ndim != 1 or arr.size < 16 or not np.all(np.isfinite(arr)):
+        raise ValueError("Input waveform must be a finite 1D array with >= 16 samples")
+    if fs <= 0.0 or speedup <= 0.0 or target_fs <= 0:
+        raise ValueError("fs, speedup, and target_fs must be positive")
+    if not (0.0 < target_peak <= 1.0):
+        raise ValueError("target_peak must lie in (0, 1]")
+
+    # Remove residual DC offset before resampling
+    arr = arr - float(np.mean(arr))
+    effective_fs = fs * speedup
+    ratio = Fraction(int(target_fs), int(round(effective_fs))).limit_denominator(1000)
+    audio = resample_poly(arr, ratio.numerator, ratio.denominator).astype(np.float64)
+
+    # Apply gentle raised-cosine edge fades so browser playback never clicks
+    n_fade = min(len(audio) // 6, max(1, int(round(fade_s * target_fs))))
+    if n_fade > 1:
+        ramp = 0.5 * (1.0 - np.cos(np.linspace(0.0, math.pi, n_fade)))
+        audio[:n_fade] *= ramp
+        audio[-n_fade:] *= ramp[::-1]
+
+    raw_peak = float(np.max(np.abs(audio)))
+    if gain_scale is None:
+        scale = (target_peak / raw_peak) if raw_peak > 0.0 else 1.0
+    else:
+        if not (math.isfinite(gain_scale) and gain_scale > 0.0):
+            raise ValueError("gain_scale must be finite and positive")
+        scale = float(gain_scale)
+
+    scaled = np.clip(audio * scale, -0.99, 0.99)
+    pcm = np.rint(scaled * 32767.0).astype("<i2")
+
+    out_wav.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(out_wav), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(int(target_fs))
+        wf.writeframes(pcm.tobytes())
+
+    return {
+        "file": f"audio/{out_wav.name}",
+        "speedup": float(speedup),
+        "orig_fs_hz": float(fs),
+        "audio_fs_hz": int(target_fs),
+        "real_duration_s": round(float(arr.size / fs), 2),
+        "audio_duration_s": round(float(pcm.size / target_fs), 3),
+        "gain_scale": float(scale),
+        "peak_norm": round(float(np.max(np.abs(scaled))), 4),
+        "rms_norm": round(float(np.sqrt(np.mean(scaled**2))), 4),
+        "bytes": int(out_wav.stat().st_size),
+    }
+
+
+def _downsample_waveform_for_ui(
+    t_rel: np.ndarray, y: np.ndarray, t_min: float, t_max: float, n_bins: int = 320
+) -> dict[str, list[float]]:
+    """Compress a waveform window into min/max peak envelopes per bin for crisp canvas drawing."""
+    mask = (t_rel >= t_min) & (t_rel <= t_max)
+    ts = t_rel[mask]
+    ys = y[mask]
+    if ts.size == 0:
+        return {"t_s": [], "min": [], "max": []}
+    edges = np.linspace(0, ts.size, n_bins + 1, dtype=int)
+    t_out, y_min, y_max = [], [], []
+    for a, b in zip(edges[:-1], edges[1:]):
+        if b <= a:
+            continue
+        seg = ys[a:b]
+        t_out.append(round(float(0.5 * (ts[a] + ts[b - 1])), 2))
+        y_min.append(round(float(np.min(seg)), 3))
+        y_max.append(round(float(np.max(seg)), 3))
+    return {"t_s": t_out, "min": y_min, "max": y_max}
+
+
+def clip_segment_to_box(
+    x0: float, y0: float, x1: float, y1: float, half_box: float
+) -> tuple[float, float, float, float] | None:
+    """Liang-Barsky exact clipping of a 2D line segment to [-half_box, +half_box]^2."""
+    dx = x1 - x0
+    dy = y1 - y0
+    t0, t1 = 0.0, 1.0
+    for p, q in (
+        (-dx, x0 + half_box),
+        (dx, half_box - x0),
+        (-dy, y0 + half_box),
+        (dy, half_box - y0),
+    ):
+        if p == 0.0:
+            if q < 0.0:
+                return None
+        else:
+            r = q / p
+            if p < 0.0:
+                if r > t1:
+                    return None
+                if r > t0:
+                    t0 = r
+            else:
+                if r < t0:
+                    return None
+                if r < t1:
+                    t1 = r
+    return (x0 + t0 * dx, y0 + t0 * dy, x0 + t1 * dx, y0 + t1 * dy)
+
+
+def _extract_atlantis_local_tracks(geom_json_path: Path, box_m: float = 3000.0) -> dict[str, Any]:
+    """Extract R/V Atlantis trackline segments clipped exactly to ±box_m around the wreck."""
+    feats = json.loads(geom_json_path.read_text(encoding="utf-8")).get("features", [])
+    by_survey: dict[str, list] = {}
+    closest_pass: dict[str, Any] = {"survey_id": None, "dist_m": float("inf"), "segment": None}
+    for feat in feats:
+        attrs = feat.get("attributes", {})
+        sid = attrs.get("SURVEY_ID") or attrs.get("survey_id") or "UNKNOWN"
+        for path in feat.get("geometry", {}).get("paths", []):
+            if len(path) < 2:
+                continue
+            pts = [bathymetry.AEQD_FWD.transform(lon, lat) for lon, lat in path]
+            for (x0, y0), (x1, y1) in zip(pts[:-1], pts[1:]):
+                clipped = clip_segment_to_box(x0, y0, x1, y1, box_m)
+                if clipped is None:
+                    continue
+                cx0, cy0, cx1, cy1 = clipped
+                seg = [[round(cx0, 1), round(cy0, 1)], [round(cx1, 1), round(cy1, 1)]]
+                by_survey.setdefault(sid, []).append(seg)
+                dx, dy = cx1 - cx0, cy1 - cy0
+                l2 = dx * dx + dy * dy
+                t = 0.0 if l2 == 0.0 else float(np.clip(-(cx0 * dx + cy0 * dy) / l2, 0.0, 1.0))
+                d = math.hypot(cx0 + t * dx, cy0 + t * dy)
+                if d < closest_pass["dist_m"]:
+                    closest_pass = {
+                        "survey_id": sid,
+                        "dist_m": round(d, 1),
+                        "segment": seg,
+                        "closest_xy_m": [round(cx0 + t * dx, 1), round(cy0 + t * dy, 1)],
+                    }
+    return {"surveys": by_survey, "closest_pass": closest_pass}
+
+
+def _export_sofar_corridors(cache_bathy: Path, basin_df: pd.DataFrame) -> dict[str, Any]:
+    """Export SOFAR summary table plus downsampled bathymetry depth curves for key stations."""
+    raw = json.loads((cache_bathy / "gmrt_basin_geodesic_profiles.json").read_text(encoding="utf-8"))
+    shel_path = cache_bathy / "gmrt_profile_ii_shel.json"
+    if shel_path.is_file():
+        raw["II_SHEL"] = json.loads(shel_path.read_text(encoding="utf-8"))
+
+    selected_keys = ["II_SHEL", "HA10N", "HA04S", "IU_TRIS", "II_EFI"]
+    curves: dict[str, dict[str, Any]] = {}
+    for key in selected_keys:
+        entry = raw.get(key)
+        if not entry:
+            continue
+        pts = entry.get("points") or entry.get("profile") or []
+        if not pts:
+            continue
+        if isinstance(pts[0], dict):
+            dkm = np.array([p["dist_km"] for p in pts], dtype=float)
+            zm = np.array([p["depth_m"] for p in pts], dtype=float)
+        else:
+            dkm = np.array([p[3] / 1000.0 for p in pts], dtype=float)
+            zm = np.array([p[2] for p in pts], dtype=float)
+        idx = np.linspace(0, len(dkm) - 1, min(140, len(dkm)), dtype=int)
+        curves[key.replace("_", ".")] = {
+            "dist_km": [round(float(dkm[i]), 1) for i in idx],
+            "depth_m": [_clean_float(zm[i], 0) for i in idx],
+        }
+
+    summary = []
+    for _, row in basin_df.iterrows():
+        summary.append(
+            {
+                "station": str(row["station"]),
+                "name": str(row["name"]),
+                "dist_km": _clean_float(row["dist_km"], 1),
+                "az_deg": _clean_float(row["az_deg"], 1),
+                "open_shallowest_m": _clean_float(row["open_shallowest_m"], 1),
+                "shallowest_at_km": _clean_float(row["shallowest_at_km"], 1),
+                "pct_shallower_200m": _clean_float(row["pct_shallower_200m"], 2),
+                "pct_shallower_1000m": _clean_float(row["pct_shallower_1000m"], 2),
+                "sofar_status": str(row["sofar_status"]),
+            }
+        )
+    return {"summary": summary, "curves": curves}
+
+
+def _export_regional_bathy_grid(cache_bathy: Path, nx_target: int = 84, ny_target: int = 88) -> dict[str, Any]:
+    """Export downsampled GMRT continental-slope bathymetry grid for interactive map rendering."""
+    lons, lats, z = bathymetry.load_gmrt_grid(cache_bathy / "gmrt_regional_topo.nc")
+    iy = np.linspace(0, len(lats) - 1, ny_target, dtype=int)
+    ix = np.linspace(0, len(lons) - 1, nx_target, dtype=int)
+    sub_z = z[np.ix_(iy, ix)]
+    return {
+        "lon_min": round(float(lons[ix[0]]), 4),
+        "lon_max": round(float(lons[ix[-1]]), 4),
+        "lat_min": round(float(lats[iy[0]]), 4),
+        "lat_max": round(float(lats[iy[-1]]), 4),
+        "nx": int(len(ix)),
+        "ny": int(len(iy)),
+        # Row 0 is South (lat_min), row ny-1 is North (lat_max), integer meters
+        "z_m": [
+            [int(round(v)) if math.isfinite(v) else None for v in row]
+            for row in sub_z
+        ],
+    }
+
+
+def _export_canyon_bathy_grid(bathy: dict, half_m: float = 3000.0, target_n: int = 85) -> dict[str, Any]:
+    """Export downsampled NOAA NCEI EM122 canyon DEM (±3 km around wreck) in integer meters."""
+    coords = np.asarray(bathy["coords_m"], dtype=float)
+    z_ncei = np.asarray(bathy["Z_ncei"], dtype=float)
+    sel = np.where(np.abs(coords) <= half_m)[0]
+    idx = sel[np.linspace(0, len(sel) - 1, min(target_n, len(sel)), dtype=int)]
+    sub_z = z_ncei[np.ix_(idx, idx)]
+    return {
+        "extent_m": round(float(coords[idx[-1]]), 1),
+        "n": int(len(idx)),
+        "z_m": [
+            [int(round(v)) if math.isfinite(v) else None for v in row]
+            for row in sub_z
+        ],
+    }
+
+
+def export_web_bundle(
+    *,
+    docs_dir: Path,
+    cache_root: Path,
+    manifest_path: Path,
+    pos_df: pd.DataFrame,
+    dr5: dict,
+    dr_sens: pd.DataFrame,
+    storm: dict,
+    bathy: dict,
+    basin_df: pd.DataFrame,
+    shel: dict,
+    reg: dict,
+    ctrl: dict,
+    cep: dict,
+    willis: dict,
+    energy: dict,
+    hyp_df: pd.DataFrame,
+) -> dict[str, Any]:
+    """Generate `docs/data.json` and 4 real sonified seismic `.wav` clips in `docs/audio/`."""
+    docs_dir.mkdir(parents=True, exist_ok=True)
+    audio_dir = docs_dir / "audio"
+    audio_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. Sonify 4 real EarthScope/IRIS seismograms (paired A/B with identical gain per station)
+    wf = shel["waveforms"]
+    shel_fs = float(wf["fs"])
+    t_shel_15 = np.asarray(wf["t_nov15"], dtype=float)
+    z_shel_15 = np.asarray(wf["z_nov15_nms"], dtype=float)
+    m_s15 = (t_shel_15 >= -80.0) & (t_shel_15 <= 80.0)
+    shel_nov15_meta = sonify_seismic_to_wav(
+        z_shel_15[m_s15],
+        shel_fs,
+        audio_dir / "shel_nov15_implosion.wav",
+        speedup=40.0,
+        target_fs=8000,
+    )
+
+    t_shel_01 = np.asarray(wf["t_dec01"], dtype=float)
+    z_shel_01 = np.asarray(wf["z_dec01_nms"], dtype=float)
+    m_s01 = (t_shel_01 >= -80.0) & (t_shel_01 <= 80.0)
+    # Apply IDENTICAL linear gain as Nov 15 so relative loudness at 5,988 km is completely honest
+    shel_dec01_meta = sonify_seismic_to_wav(
+        z_shel_01[m_s01],
+        shel_fs,
+        audio_dir / "shel_dec01_mk54.wav",
+        speedup=40.0,
+        target_fs=8000,
+        gain_scale=float(shel_nov15_meta["gain_scale"]),
+    )
+
+    # IU.TRQA (Tornquist, 895 km) narrowband 3.5-5.0 Hz Pn/Pg arrivals (Nov 15 vs Dec 1 Mk 54)
+    trqa_15 = reg["trqa_nov15"]
+    trqa_01 = reg["trqa_dec01"]
+    t_trq_15 = np.asarray(trqa_15["t_ax"], dtype=float) - float(trqa_15["dt_pk_s"])
+    x_trq_15 = np.asarray(trqa_15["xz_nm"], dtype=float)
+    fs_trq_15 = round(1.0 / float(np.median(np.diff(t_trq_15))))
+    m_t15 = (t_trq_15 >= -50.0) & (t_trq_15 <= 70.0)
+    trqa_nov15_meta = sonify_seismic_to_wav(
+        x_trq_15[m_t15],
+        float(fs_trq_15),
+        audio_dir / "trqa_nov15_implosion.wav",
+        speedup=40.0,
+        target_fs=8000,
+    )
+
+    t_trq_01 = np.asarray(trqa_01["t_ax"], dtype=float) - float(trqa_01["dt_pk_s"])
+    x_trq_01 = np.asarray(trqa_01["xz_nm"], dtype=float)
+    fs_trq_01 = round(1.0 / float(np.median(np.diff(t_trq_01))))
+    m_t01 = (t_trq_01 >= -50.0) & (t_trq_01 <= 70.0)
+    trqa_dec01_meta = sonify_seismic_to_wav(
+        x_trq_01[m_t01],
+        float(fs_trq_01),
+        audio_dir / "trqa_dec01_mk54.wav",
+        speedup=40.0,
+        target_fs=8000,
+        gain_scale=float(trqa_nov15_meta["gain_scale"]),
+    )
+
+    # Attach synchronized UI waveform envelopes for playhead canvas rendering
+    shel_nov15_meta["waveform"] = _downsample_waveform_for_ui(t_shel_15, z_shel_15, -80.0, 80.0, 320)
+    shel_dec01_meta["waveform"] = _downsample_waveform_for_ui(t_shel_01, z_shel_01, -80.0, 80.0, 320)
+    trqa_nov15_meta["waveform"] = _downsample_waveform_for_ui(t_trq_15, x_trq_15, -50.0, 70.0, 320)
+    trqa_dec01_meta["waveform"] = _downsample_waveform_for_ui(t_trq_01, x_trq_01, -50.0, 70.0, 320)
+
+    # 2. Provenance counts from results/sources.sha256
+    manifest_count = 0
+    manifest_bytes = 0
+    if manifest_path.is_file():
+        for line in manifest_path.read_text(encoding="utf-8").splitlines():
+            parts = line.strip().split()
+            if len(parts) >= 3:
+                manifest_count += 1
+                manifest_bytes += int(parts[1])
+
+    # 3. Assemble clean structured payload
+    refs = kinematics.regional_reference_distances()
+    pos_records = []
+    for _, row in pos_df.iterrows():
+        pos_records.append(
+            {
+                "key": str(row["key"]),
+                "category": str(row["category"]),
+                "label": str(row["label"]),
+                "lat": _clean_float(row["lat"], 5),
+                "lon": _clean_float(row["lon"], 5),
+                "time_utc": str(row["time_utc"]),
+                "dist_to_wreck_km": _clean_float(row["dist_to_wreck_km"], 2),
+                "dist_to_wreck_nm": _clean_float(row["dist_to_wreck_nm"], 2),
+                "bearing_to_wreck_deg": _clean_float(row["bearing_to_wreck_deg"], 1),
+                "hours_to_1351z": _clean_float(row["hours_to_1351z"], 2),
+                "required_soa_kn": _clean_float(row["required_soa_kn"], 2),
+                "uncertainty_note": str(row["uncertainty_note"]),
+                "source": str(row["source"]),
+            }
+        )
+
+    # Downsample 4h H2 scan every 30 s (every 3rd 10s sample) keeping exact peaks
+    h2_h = np.asarray(reg["h2_scan_hours_utc"], dtype=float)
+    h2_j = np.asarray(reg["h2_scan_joint_snr"], dtype=float)
+    h2_e = np.asarray(reg["h2_scan_efi_snr"], dtype=float)
+    h2_t = np.asarray(reg["h2_scan_trqa_snr"], dtype=float)
+    # Bin in 30-second blocks taking max joint SNR per bin so no spike is ever smoothed away
+    h2_pts = []
+    block = 3
+    for i in range(0, len(h2_h), block):
+        j_slice = h2_j[i : i + block]
+        k = i + int(np.argmax(j_slice))
+        h2_pts.append(
+            [
+                round(float(h2_h[k]), 4),
+                round(float(h2_j[k]), 2),
+                round(float(h2_e[k]), 2),
+                round(float(h2_t[k]), 2),
+            ]
+        )
+
+    # Storm hourly table
+    hdf = storm["hourly"]
+    storm_hours = []
+    for _, row in hdf.iterrows():
+        storm_hours.append(
+            {
+                "time_utc": row["time_utc"].strftime("%Y-%m-%dT%H:%MZ"),
+                "era5_hs_m": _clean_float(row["era5_hs_m"], 2),
+                "cawcr_hs_m": _clean_float(row["cawcr_hs_m"], 2),
+                "era5_hmax20_m": _clean_float(row["era5_hmax20_m"], 2),
+                "cawcr_hmax20_m": _clean_float(row["cawcr_hmax20_m"], 2),
+                "era5_wind_kt": _clean_float(row["era5_wind_kt"], 1),
+                "cawcr_wind_kt": _clean_float(row["cawcr_wind_kt"], 1),
+                "era5_gust_kt": _clean_float(row["era5_last_gust_kt"], 1),
+                "era5_mslp_hpa": _clean_float(row["era5_last_mslp_hpa"], 1),
+                "cawcr_wind_sea_m": _clean_float(row["cawcr_wind_sea_m"], 2),
+                "cawcr_swell_m": _clean_float(row["cawcr_swell_m"], 2),
+            }
+        )
+
+    # Across-canyon profile (every 3rd point -> 121 points spanning -4500..+4500 m)
+    prof_step = 3
+    canyon_profile = {
+        "s_m": [round(float(v), 1) for v in bathy["profile_s_m"][::prof_step]],
+        "ncei_m": [_clean_float(v, 1) for v in bathy["profile_ncei_m"][::prof_step]],
+        "gmrt_m": [_clean_float(v, 1) for v in bathy["profile_gmrt_m"][::prof_step]],
+        "rim_m": [_clean_float(v, 1) for v in bathy["profile_rim_m"][::prof_step]],
+    }
+
+    # Atlantis pass table & tracks inside canyon box
+    atlantis_rows = []
+    for _, row in bathy["atlantis_passes"].iterrows():
+        atlantis_rows.append(
+            {
+                "survey_id": str(row["survey_id"]),
+                "closest_approach_m": _clean_float(row["closest_approach_m"], 1),
+                "off_nadir_deg": _clean_float(row["off_nadir_deg"], 1),
+                "grazing_deg": _clean_float(row["grazing_deg"], 1),
+                "footprint_along_m": _clean_float(row["footprint_along_m"], 1),
+                "footprint_across_m": _clean_float(row["footprint_across_m"], 1),
+                "footprint_area_m2": _clean_float(row["footprint_area_m2"], 1),
+                "beam_averaged_hull_bump_m": _clean_float(row["beam_averaged_hull_bump_m"], 2),
+                "segments_within_1km": int(row["segments_within_1km"]),
+            }
+        )
+
+    shadow_rows = []
+    for _, row in bathy["shadow_curves"].iterrows():
+        shadow_rows.append(
+            {
+                "grazing_deg": int(row["grazing_deg"]),
+                "plateau_towed_50m_pct": _clean_float(row["plateau_towed_50m_shadow_pct"], 2),
+                "terrain_auv_60m_pct": _clean_float(row["terrain_auv_60m_shadow_pct"], 2),
+                "surface_mbes_pct": _clean_float(row["surface_mbes_shadow_pct"], 2),
+                "gmrt_gebco_towed_50m_pct": _clean_float(row["gmrt_gebco_towed_50m_shadow_pct"], 2),
+            }
+        )
+
+    cep_points = []
+    for _, row in cep["table"].iterrows():
+        cep_points.append(
+            {
+                "id": str(row["arrival_id"]),
+                "station": str(row["station"]),
+                "path": str(row["path"]),
+                "angle_deg": _clean_float(row["emission_angle_deg"], 1),
+                "nov15_ms": _clean_float(row["nov15_obs_ms"], 1),
+                "pred_ms": _clean_float(row["nov15_doublet_pred_ms"], 2),
+                "dec01_ms": _clean_float(row["dec01_obs_ms"], 1),
+            }
+        )
+
+    shel_controls = []
+    for _, row in shel["multiday_controls"].iterrows():
+        shel_controls.append(
+            {
+                "day": str(row["day"]),
+                "weekday": str(row["weekday"]),
+                "snr_1c": _clean_float(row["snr_2s"], 2),
+                "z_mad": _clean_float(row["z_mad"], 1),
+            }
+        )
+
+    payload = {
+        "meta": {
+            "wreck_lat": round(WRECK_LAT, 6),
+            "wreck_lon": round(WRECK_LON, 6),
+            "wreck_depth_armada_m": WRECK_DEPTH_ARMADA_M,
+            "wreck_depth_ncei_m": _clean_float(bathy["wreck_z_ncei_m"], 1),
+            "wreck_depth_rov_range_m": [WRECK_DEPTH_ROV_MIN_M, WRECK_DEPTH_ROV_MAX_M],
+            "event_origin_utc": EVENT_ORIGIN_ISO_VERGOZ,
+            "dec01_origin_utc": DEC01_ORIGIN_ISO_VERGOZ,
+            "dec01_lat": round(DEC01_LAT, 6),
+            "dec01_lon": round(DEC01_LON, 6),
+            "hull_length_m": TR1700_LENGTH_M,
+            "hull_beam_m": TR1700_BEAM_M,
+            "submerged_displacement_m3": TR1700_SUBMERGED_DISPLACEMENT_M3,
+            "crush_depth_range_m": list(TR1700_CRUSH_DEPTH_RANGE_M),
+            "compressible_air_m3": list(TR1700_COMPRESSIBLE_AIR_RANGE_M3),
+            "debris_field_m": list(DEBRIS_FIELD_M),
+            "sofar_speed_ms": SOFAR_SPEED_M_S,
+            "willis_k_si": WILLIS_K_SI,
+            "source_files_count": manifest_count,
+            "source_total_bytes": manifest_bytes,
+            "references": {
+                "mar_del_plata": {
+                    "lat": MAR_DEL_PLATA_LAT,
+                    "lon": MAR_DEL_PLATA_LON,
+                    "dist_km": _clean_float(refs["mar_del_plata"]["distance_km"], 1),
+                    "dist_nm": _clean_float(refs["mar_del_plata"]["distance_nm"], 1),
+                    "bearing_deg": _clean_float(refs["mar_del_plata"]["bearing_from_wreck_deg"], 1),
+                },
+                "comodoro": {
+                    "lat": COMODORO_LAT,
+                    "lon": COMODORO_LON,
+                    "dist_km": _clean_float(refs["comodoro_rivadavia"]["distance_km"], 1),
+                    "dist_nm": _clean_float(refs["comodoro_rivadavia"]["distance_nm"], 1),
+                },
+                "malvinas_stanley": {
+                    "lat": PORT_STANLEY_LAT,
+                    "lon": PORT_STANLEY_LON,
+                    "dist_km": _clean_float(refs["port_stanley_malvinas"]["distance_km"], 1),
+                    "dist_nm": _clean_float(refs["port_stanley_malvinas"]["distance_nm"], 1),
+                },
+            },
+            "stations": {
+                code: {"lat": lat, "lon": lon, "name": name}
+                for code, (lat, lon, name) in STATION_COORDS.items()
+            },
+        },
+        "cepstrum": {
+            "points": cep_points,
+            "doublet_dt_ms": _clean_float(cep["doublet_dt_ms"], 2),
+            "doublet_dt_se_ms": _clean_float(cep["doublet_dt_se_ms"], 2),
+            "doublet_sep_m": _clean_float(cep["doublet_sep_m"], 2),
+            "doublet_sep_se_m": _clean_float(cep["doublet_sep_se_m"], 2),
+            "doublet_bow_heading_deg": _clean_float(cep["doublet_bow_heading_deg"], 1),
+            "doublet_bow_heading_se_deg": _clean_float(cep["doublet_bow_heading_se_deg"], 1),
+            "doublet_rmse_ms": _clean_float(cep["doublet_rmse_ms"], 2),
+            "doublet_r2": _clean_float(cep["doublet_r2"], 4),
+            "isotropic_tau_ms": _clean_float(cep["isotropic_tau_ms"], 2),
+            "isotropic_rmse_ms": _clean_float(cep["isotropic_rmse_ms"], 2),
+            "f_stat": _clean_float(cep["f_stat"], 1),
+            "p_value": float(cep["p_value"]),
+            "delta_bic": _clean_float(cep["delta_bic"], 1),
+            "jackknife_sep_range_m": [
+                _clean_float(cep["jackknife_sep_range_m"][0], 2),
+                _clean_float(cep["jackknife_sep_range_m"][1], 2),
+            ],
+            "dec01_mean_ms": _clean_float(cep["dec01_mean_ms"], 1),
+            "dec01_std_ms": _clean_float(cep["dec01_std_ms"], 2),
+            "dec01_bubble_harmonics_ms": [float(x) for x in cep["dec01_bubble_harmonics_ms"]],
+            "willis_dec01_depth_range_m": [
+                _clean_float(willis["dec01_validation"]["inferred_depth_m"].min(), 1),
+                _clean_float(willis["dec01_validation"]["inferred_depth_m"].max(), 1),
+            ],
+        },
+        "energy": {
+            "rule_depth_m": energy["rule_depth_m"],
+            "rule_yield_kg": energy["rule_yield_kg"],
+            "rule_required_air_m3": _clean_float(energy["rule_required_air_volume_m3"], 0),
+            "rule_displacement_ratio": _clean_float(energy["rule_vs_total_displacement_ratio"], 2),
+            "heyburn_yield_kg": energy["heyburn_acoustic_yield_kg"],
+            "depth_curve": [
+                {
+                    "depth_m": float(r["depth_m"]),
+                    "e_pot_low_kg": _clean_float(r["e_pot_low_kg_tnt"], 0),
+                    "e_pot_high_kg": _clean_float(r["e_pot_high_kg_tnt"], 0),
+                    "eta_low_pct": _clean_float(r["heyburn_eta_ac_low_pct"], 1),
+                    "eta_high_pct": _clean_float(r["heyburn_eta_ac_high_pct"], 1),
+                }
+                for _, r in energy["depth_curve"].iterrows()
+            ],
+        },
+        "h2_scan": {
+            "threshold": _clean_float(reg["h2_coinc_threshold"], 2),
+            "dec01_benchmark": {
+                "joint_snr": _clean_float(reg["h2_dec01_benchmark"]["joint_snr"], 2),
+                "efi00_snr": _clean_float(reg["h2_dec01_benchmark"]["efi00_snr"], 2),
+                "trqa10_snr": _clean_float(reg["h2_dec01_benchmark"]["trqa10_snr"], 2),
+                "lag_s": int(reg["h2_dec01_benchmark"]["lag_s"]),
+            },
+            "prior_events_count": int(reg["h2_prior_events_count"]),
+            "max_pre1350_joint_snr": _clean_float(reg["h2_max_pre1350_joint_snr"], 2),
+            "coincident_events": reg["h2_coincident_events"],
+            "series_30s": h2_pts,  # [hour_utc, joint_snr, efi_snr, trqa_snr]
+        },
+        "seismic": {
+            "shel": {
+                "dist_km": _clean_float(shel["dist_km"], 1),
+                "az_deg": _clean_float(shel["az_deg"], 1),
+                "peak_utc": str(shel["peak_utc"]),
+                "v_app_kms": _clean_float(shel["v_app_kms"], 4),
+                "snr_1c_nov15": _clean_float(shel["snr_1c_nov15_ctrl_metric"], 2),
+                "z_mad_1c_nov15": _clean_float(shel["z_mad_1c_nov15_ctrl_metric"], 1),
+                "snr_1c_dec01": _clean_float(shel["snr_1c_dec01_ctrl_metric"], 2),
+                "snr_3c_10": _clean_float(shel["snr_3c_10"], 2),
+                "snr_3c_00": _clean_float(shel["snr_3c_00"], 2),
+                "borehole_ratio": _clean_float(shel["borehole_to_posthole_ratio"], 2),
+                "pgv_z_nms": _clean_float(shel["pgv_z_nms"], 0),
+                "peak_spec_freq_hz": _clean_float(shel["peak_spec_freq_hz"], 2),
+                "peak_spec_snr_db": _clean_float(shel["peak_spec_snr_db"], 1),
+                "dec01_snr_3c": _clean_float(shel["dec01_snr_3c"], 2),
+                "nov15_to_dec01_amp_lb": _clean_float(shel["nov15_to_dec01_amp_lb"], 1),
+                "nov15_to_dec01_energy_lb": _clean_float(shel["nov15_to_dec01_energy_lb"], 0),
+                "controls": shel_controls,
+            },
+            "trqa": {
+                "dist_km": _clean_float(trqa_15["dist_km"], 1),
+                "nov15_peak_utc": str(trqa_15["peak_utc"]),
+                "nov15_amp_z_nm": _clean_float(trqa_15["amp_z_nm"], 2),
+                "nov15_r_to_t": _clean_float(trqa_15["r_to_t_ratio"], 1),
+                "nov15_snr": _clean_float(trqa_15["snr_2s"], 2),
+                "dec01_peak_utc": str(trqa_01["peak_utc"]),
+                "dec01_amp_z_nm": _clean_float(trqa_01["amp_z_nm"], 2),
+                "dec01_snr": _clean_float(trqa_01["snr_2s"], 2),
+            },
+            "efi": {
+                "dist_km": _clean_float(reg["efi00_nov15"]["dist_km"], 1),
+                "nov15_amp_z_nm": _clean_float(reg["efi00_nov15"]["amp_z_nm"], 2),
+                "nov15_snr": _clean_float(reg["efi00_nov15"]["snr_2s"], 2),
+                "dec01_amp_z_nm": _clean_float(reg["efi00_dec01"]["amp_z_nm"], 2),
+                "dec01_snr": _clean_float(reg["efi00_dec01"]["snr_2s"], 2),
+            },
+            "false_positives": {
+                "sur_nov15_snr": _clean_float(ctrl["ii_sur_mine_blast"]["nov15"]["snr"], 2),
+                "sur_nov14_snr": _clean_float(ctrl["ii_sur_mine_blast"]["nov14"]["snr"], 2),
+                "dec01_chile_mag": _clean_float(
+                    (ctrl["usgs_dec01_west_chile_rise_confound"] or {}).get("mag"), 1
+                ),
+                "dec01_chile_utc": (
+                    UTCDateTime(ctrl["usgs_dec01_west_chile_rise_confound"]["time_ms"] / 1000.0)
+                    .strftime("%Y-%m-%dT%H:%M:%SZ")
+                    if ctrl.get("usgs_dec01_west_chile_rise_confound")
+                    else None
+                ),
+            },
+            "audio": {
+                "shel_nov15": shel_nov15_meta,
+                "shel_dec01": shel_dec01_meta,
+                "trqa_nov15": trqa_nov15_meta,
+                "trqa_dec01": trqa_dec01_meta,
+            },
+            "sofar": _export_sofar_corridors(cache_root / "bathymetry", basin_df),
+        },
+        "kinematics": {
+            "positions": pos_records,
+            "dr_track": {
+                "lats": [round(float(v), 5) for v in dr5["lats"][::3]],
+                "lons": [round(float(v), 5) for v in dr5["lons"][::3]],
+                "times_h": [round(float(v), 2) for v in dr5["times_h"][::3]],
+                "end_lat": _clean_float(dr5["end_lat"], 5),
+                "end_lon": _clean_float(dr5["end_lon"], 5),
+                "miss_km": _clean_float(dr5["miss_km"], 2),
+                "current_kn": float(dr5["current_kn"]),
+            },
+            "dr_sensitivity": [
+                {
+                    "turn_min": int(r["turn_min_after_0028"]),
+                    "current_kn": float(r["malvinas_current_kn"]),
+                    "miss_km": _clean_float(r["miss_km"], 2),
+                    "end_lat": _clean_float(r["end_lat"], 5),
+                    "end_lon": _clean_float(r["end_lon"], 5),
+                }
+                for _, r in dr_sens.iterrows()
+            ],
+            "regional_bathy": _export_regional_bathy_grid(cache_root / "bathymetry"),
+        },
+        "canyon": {
+            "wreck_z_ncei_m": _clean_float(bathy["wreck_z_ncei_m"], 1),
+            "wreck_z_gmrt_m": _clean_float(bathy["wreck_z_gmrt_m"], 1),
+            "trough_z_m": _clean_float(bathy["trough_z_m"], 1),
+            "local_relief_m": _clean_float(bathy["local_relief_m"], 1),
+            "relief_3km_m": _clean_float(bathy["relief_3km_m"], 1),
+            "slope_max_deg": _clean_float(bathy["slope_max_3km_deg"], 1),
+            "slope_p95_deg": _clean_float(bathy["slope_p95_3km_deg"], 1),
+            "nearest_gmrt_mb_m": _clean_float(bathy["nearest_gmrt_multibeam_m"], 0),
+            "gebco_shift_m": _clean_float(bathy["gebco_total_shift_m"], 0),
+            "gebco_shift_east_m": _clean_float(bathy["gebco_shift_east_m"], 1),
+            "gebco_shift_north_m": _clean_float(bathy["gebco_shift_north_m"], 1),
+            "overlap_rmse_m": _clean_float(bathy["at39_02a_overlap_rmse_m"], 2),
+            "overlap_cells": int(bathy["at39_02a_overlap_cells"]),
+            "atlantis_passes": atlantis_rows,
+            "atlantis_tracks_m": _extract_atlantis_local_tracks(
+                cache_root / "bathymetry" / "ncei_multibeam_wreck_geom.json"
+            ),
+            "shadow_curves": shadow_rows,
+            "profile": canyon_profile,
+            "dem_grid": _export_canyon_bathy_grid(bathy),
+        },
+        "storm": {
+            "hs_r": _clean_float(storm["hs_pearson_r"], 3),
+            "hs_rmse_m": _clean_float(storm["hs_rmse_m"], 2),
+            "wind_r": _clean_float(storm["wind_pearson_r"], 3),
+            "wind_rmse_kt": _clean_float(storm["wind_rmse_kt"], 2),
+            "peak_era5_hs_m": _clean_float(storm["peak_era5_hs_m"], 2),
+            "peak_era5_hs_utc": str(storm["peak_era5_hs_utc"]),
+            "peak_cawcr_hs_m": _clean_float(storm["peak_cawcr_hs_m"], 2),
+            "peak_cawcr_hs_utc": str(storm["peak_cawcr_hs_utc"]),
+            "peak_wind_sea_m": _clean_float(storm["peak_cawcr_wind_sea_m"], 2),
+            "peak_gust_kt": _clean_float(storm["peak_era5_last_gust_kt"], 1),
+            "peak_gust_utc": str(storm["peak_era5_last_gust_utc"]),
+            "min_mslp_hpa": _clean_float(storm["min_mslp_hpa"], 1),
+            "min_mslp_utc": str(storm["min_mslp_utc"]),
+            "peak_h10_range_m": [
+                _clean_float(storm["peak_h10_range_m"][0], 1),
+                _clean_float(storm["peak_h10_range_m"][1], 1),
+            ],
+            "peak_hmax20_range_m": [
+                _clean_float(storm["peak_hmax20_range_m"][0], 1),
+                _clean_float(storm["peak_hmax20_range_m"][1], 1),
+            ],
+            "hourly": storm_hours,
+        },
+        "hypotheses": hyp_df.to_dict(orient="records"),
+    }
+
+    sanitized = _sanitize_json(payload)
+    json_text = json.dumps(sanitized, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    out_json = docs_dir / "data.json"
+    out_json.write_text(json_text, encoding="utf-8")
+    # Also write synchronous JS bootstrap so docs/index.html renders instantaneously with
+    # zero blank flash on GitHub Pages AND works offline when opened via file://
+    out_js = docs_dir / "data.js"
+    out_js.write_text(f"window.ARSJ_DATA = {json_text};\n", encoding="utf-8")
+    return {
+        "data_json_bytes": int(out_json.stat().st_size),
+        "data_js_bytes": int(out_js.stat().st_size),
+        "audio_files": [
+            shel_nov15_meta,
+            shel_dec01_meta,
+            trqa_nov15_meta,
+            trqa_dec01_meta,
+        ],
+    }

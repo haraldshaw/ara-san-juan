@@ -1,5 +1,7 @@
 # ARA *San Juan* (S-42) · Reconstrucción Geofísica, Sísmica y Batimétrica Abierta
 
+**Español** · **English:** [`README.en.md`](README.en.md) · **Web interactiva (GitHub Pages):** [`docs/index.html`](docs/index.html) *(local: `python3 -m http.server -d docs 8000`)*
+
 El 15 de noviembre de 2017 a las **13:51 UTC** (10:51 ART), el submarino argentino **ARA *San Juan* (S-42)** implosionó en el talud continental patagónico, 599 km al este de Comodoro Rivadavia y 654 km al norte de las Islas Malvinas. Un año después, el 16 de noviembre de 2018 a las 23:50 ART, el buque *Seabed Constructor* (Ocean Infinity) confirmó el pecio en **`45°56′59″S, 59°46′22″W`**, dentro de un cañón submarino a más de 900 m de profundidad.
 
 Este repositorio —inspirado en la metodología de investigación forense reproducible de [`byrohan/Vetamore`](https://github.com/byrohan/Vetamore)— reúne únicamente **datos científicos abiertos** (sismología EarthScope/IRIS, catálogo sísmico USGS, batimetría multihaz nativa NOAA NCEI, grillas y perfiles GMRT v4.5.1, reanálisis meteorológicos ECMWF ERA5-Ocean y CSIRO CAWCR WaveWatch III, y registros primarios publicados) para someter a **prueba cuantitativa y falsable** tres hipótesis:
@@ -96,6 +98,6 @@ Ver tabla completa generada dinámicamente en [`results/hypotheses_matrix.csv`](
 
 ---
 
-[Reproducir todo el análisis](analysis/README.md) · [Posiciones reconciliadas](results/positions.csv) · [Detecciones sísmicas](results/seismic_detections.csv) · [Ajuste cepstral](results/physics_cepstrum.csv) · [Pasadas del *Atlantis*](results/atlantis_passes.csv) · [Manifiesto SHA-256](results/sources.sha256)
+[Reproducir todo el análisis](analysis/README.md) · [Explorador Web Interactivo (`docs/`)](docs/index.html) · [English README](README.en.md) · [Posiciones reconciliadas](results/positions.csv) · [Detecciones sísmicas](results/seismic_detections.csv) · [Ajuste cepstral](results/physics_cepstrum.csv) · [Pasadas del *Atlantis*](results/atlantis_passes.csv) · [Manifiesto SHA-256](results/sources.sha256) · [Licencia MIT](LICENSE)
 
 Datos públicos de [EarthScope/IRIS FDSN](https://service.earthscope.org/), [USGS](https://earthquake.usgs.gov/), [NOAA NCEI Multibeam](https://www.ncei.noaa.gov/), [GMRT v4.5.1](https://www.gmrt.org/), [Open-Meteo / ECMWF ERA5](https://open-meteo.com/), [CSIRO CAWCR WaveWatch III](https://data-cbr.csiro.au/), y fuentes primarias citadas (Comisión Bicameral 2019; Vergoz et al. 2021; Nielsen et al. 2020; Heyburn et al. 2020; Dall'Osto 2019; Prario et al. 2022/2023). Solo para fines de investigación científica reproducible.

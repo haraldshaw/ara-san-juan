@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ARA San Juan (S-42) · Reconstrucción Geofísica Interactiva</title>
+  <meta name="description" content="Explorador interactivo con datos abiertos (sismómetros EarthScope, batimetría NOAA NCEI, reanálisis ERA5 y CAWCR) sobre la implosión del ARA San Juan (S-42).">
+  <meta property="og:title" content="ARA San Juan (S-42) · Reconstrucción Geofísica Interactiva">
+  <meta property="og:description" content="Escuchá los sismómetros reales a 6.000 km, probá la física de implosión vs. torpedo y explorá el cañón submarino donde pasó el Atlantis a 85 m del pecio.">
+  <meta property="og:type" content="website">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-title">ARA SAN JUAN (S-42)</span>
+        <span class="brand-coords">45°56′59″S · 59°46′22″W · -932.3 m</span>
+      </div>
+      <nav class="nav-links" aria-label="Navegación principal">
+        <a href="#veredicto" data-i18n="nav_verdict">Veredicto</a>
+        <a href="#audio" data-i18n="nav_audio">Audio sísmico</a>
+        <a href="#fisica" data-i18n="nav_physics">Implosión vs. Torpedo</a>
+        <a href="#ruta" data-i18n="nav_route">Ruta y Temporal</a>
+        <a href="#canon" data-i18n="nav_canyon">Cañón y Sonar</a>
+        <a href="#mitos" data-i18n="nav_myths">Mitos</a>
+      </nav>
+      <div class="lang-switch" role="group" aria-label="Idioma / Language">
+        <button type="button" class="lang-btn" id="lang-es" data-lang="es" aria-pressed="false">ES</button>
+        <button type="button" class="lang-btn" id="lang-en" data-lang="en" aria-pressed="false">EN</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="app-main">
+    <div id="load-error" class="load-error" style="display:none"></div>
+
+    <!-- HERO / VERDICT -->
+    <section class="hero" id="veredicto">
+      <div class="container">
+        <div class="eyebrow">
+          <span class="eyebrow-dot"></span>
+          <span data-i18n="hero_eyebrow">Investigación geofísica abierta y reproducible · 15 Nov 2017</span>
+        </div>
+        <h1 data-i18n="hero_title">¿Qué le pasó al ARA San Juan?</h1>
+        <p class="lead" data-i18n="hero_lead">
+          Cinco conjuntos de datos científicos públicos —sismómetros de Malvinas, Tornquist y la Isla Santa Elena, mapas multihaz crudos de la NOAA y dos modelos oceánicos del temporal— permiten poner a prueba sin especulaciones si lo hundió un torpedo o si implosionó tras la falla interna reportada once horas antes.
+        </p>
+
+        <div class="verdict-banner">
+          <div class="verdict-title" data-i18n="verdict_kicker">Conclusión directa de los datos abiertos</div>
+          <p class="verdict-body" data-i18n="verdict_body"></p>
+          <p class="verdict-caveat" data-i18n="verdict_caveat"></p>
+        </div>
+
+        <div class="kpi-grid" id="hero-kpis">
+          <div class="kpi-card">
+            <div class="kpi-value" id="kpi-sep">35.65 ± 1.97 m</div>
+            <div class="kpi-label" data-i18n="kpi1_label">Doble colapso secuencial del casco</div>
+            <div class="kpi-sub" data-i18n="kpi1_sub"></div>
+          </div>
+          <div class="kpi-card emerald">
+            <div class="kpi-value" id="kpi-shel">5,988 km</div>
+            <div class="kpi-label" data-i18n="kpi2_label">Señal inédita en Isla Santa Elena</div>
+            <div class="kpi-sub" data-i18n="kpi2_sub"></div>
+          </div>
+          <div class="kpi-card amber">
+            <div class="kpi-value" id="kpi-atlantis">85.4 m</div>
+            <div class="kpi-label" data-i18n="kpi3_label">Sobrevuelo directo del R/V Atlantis</div>
+            <div class="kpi-sub" data-i18n="kpi3_sub"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 1: REAL SEISMOGRAM AUDIO LAB -->
+    <section id="audio">
+      <div class="container">
+        <div class="eyebrow">
+          <span class="eyebrow-dot"></span>
+          <span data-i18n="audio_eyebrow">Hallazgo propio #1 · Audio de sismómetros reales (EarthScope / IRIS)</span>
+        </div>
+        <h2 data-i18n="audio_title">Escuchá la implosión comparada con una bomba real</h2>
+        <p class="section-intro" data-i18n="audio_intro"></p>
+
+        <div class="grid-2">
+          <!-- Station A: II.SHEL St. Helena -->
+          <div class="panel">
+            <div class="audio-station-header">
+              <div>
+                <h3 data-i18n="shel_station_title">Isla Santa Elena (II.SHEL)</h3>
+                <div class="audio-meta" id="shel-station-meta">5,987.8 km · Az 74.7° · 2.0–9.0 Hz ×40</div>
+              </div>
+              <span class="badge badge-emerald" data-i18n="badge_new_finding">Hallazgo inédito</span>
+            </div>
+
+            <div class="audio-pair">
+              <div class="audio-card">
+                <div class="audio-card-top">
+                  <strong data-i18n="clip_shel_15_title">15 Nov 2017 · Implosión (14:58:42 UTC)</strong>
+                  <button type="button" class="btn btn-play" data-audio-key="shel_nov15">▶ Escuchar</button>
+                </div>
+                <div class="audio-meta" id="shel-15-stats"></div>
+                <div class="audio-canvas-wrap">
+                  <canvas id="wf-shel-nov15"></canvas>
+                </div>
+                <p class="audio-caption" data-i18n="clip_shel_15_desc"></p>
+              </div>
+
+              <div class="audio-card">
+                <div class="audio-card-top">
+                  <strong data-i18n="clip_shel_01_title">01 Dic 2017 · Bomba real Mk 54 (misma ganancia)</strong>
+                  <button type="button" class="btn btn-amber btn-play" data-audio-key="shel_dec01">▶ Escuchar</button>
+                </div>
+                <div class="audio-meta" id="shel-01-stats"></div>
+                <div class="audio-canvas-wrap">
+                  <canvas id="wf-shel-dec01"></canvas>
+                </div>
+                <p class="audio-caption" data-i18n="clip_shel_01_desc"></p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Station B: IU.TRQA Tornquist -->
+          <div class="panel">
+            <div class="audio-station-header">
+              <div>
+                <h3 data-i18n="trqa_station_title">Tornquist, Buenos Aires (IU.TRQA)</h3>
+                <div class="audio-meta" id="trqa-station-meta">895.4 km · 3.5–5.0 Hz ×40</div>
+              </div>
+              <span class="badge badge-cyan" data-i18n="badge_same_gain">Misma ganancia A/B</span>
+            </div>
+
+            <div class="audio-pair">
+              <div class="audio-card">
+                <div class="audio-card-top">
+                  <strong data-i18n="clip_trqa_15_title">15 Nov 2017 · Implosión (13:53:09 UTC)</strong>
+                  <button type="button" class="btn btn-play" data-audio-key="trqa_nov15">▶ Escuchar</button>
+                </div>
+                <div class="audio-meta" id="trqa-15-stats"></div>
+                <div class="audio-canvas-wrap">
+                  <canvas id="wf-trqa-nov15"></canvas>
+                </div>
+                <p class="audio-caption" data-i18n="clip_trqa_15_desc"></p>
+              </div>
+
+              <div class="audio-card">
+                <div class="audio-card-top">
+                  <strong data-i18n="clip_trqa_01_title">01 Dic 2017 · Bomba real Mk 54 (~105 kg TNT)</strong>
+                  <button type="button" class="btn btn-amber btn-play" data-audio-key="trqa_dec01">▶ Escuchar</button>
+                </div>
+                <div class="audio-meta" id="trqa-01-stats"></div>
+                <div class="audio-canvas-wrap">
+                  <canvas id="wf-trqa-dec01"></canvas>
+                </div>
+                <p class="audio-caption" data-i18n="clip_trqa_01_desc"></p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 9-day control + SOFAR corridor switcher -->
+        <div class="panel" style="margin-top: 1.2rem;">
+          <div class="tab-bar">
+            <button type="button" class="btn active" id="tab-shel-ctrl" data-i18n="tab_shel_ctrl">Control de 9 días (¿fue casualidad?)</button>
+            <button type="button" class="btn" id="tab-sofar" data-i18n="tab_sofar">Por qué llegó tan limpia a 6.000 km (corredor SOFAR)</button>
+          </div>
+          <div id="shel-tab-caption" class="section-intro" style="margin-bottom:0.85rem;"></div>
+          <div class="canvas-box chart-h-270">
+            <canvas id="chart-shel-extra"></canvas>
+            <div class="canvas-tooltip" id="tt-shel-extra"></div>
+          </div>
+          <div class="note-box" style="margin-top:0.85rem;" data-i18n="false_pos_note"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 2: IMPLOSION VS TORPEDO SIMULATOR -->
+    <section id="fisica">
+      <div class="container">
+        <div class="eyebrow">
+          <span class="eyebrow-dot"></span>
+          <span data-i18n="phys_eyebrow">La prueba decisiva · Simulador físico interactivo</span>
+        </div>
+        <h2 data-i18n="phys_title">Por qué la física descarta un torpedo o explosivo</h2>
+        <p class="section-intro" data-i18n="phys_intro"></p>
+
+        <div class="grid-2-wide">
+          <!-- Left: Submarine geometry diagram + controls -->
+          <div class="panel stack">
+            <div>
+              <h3 data-i18n="sim_sub_title">Cómo cambia el sonido según el ángulo de escucha</h3>
+              <div class="audio-meta" data-i18n="sim_sub_sub">Mové el ángulo y compará el doble golpe del casco contra una bomba isotrópica</div>
+            </div>
+
+            <div class="canvas-box chart-h-270">
+              <canvas id="canvas-sub-sim"></canvas>
+            </div>
+
+            <div class="control-bar">
+              <div class="control-header">
+                <label for="slider-angle" data-i18n="slider_angle_label">Ángulo del receptor desde el pecio (θ)</label>
+                <span class="control-val" id="val-angle">27° (NNE)</span>
+              </div>
+              <input type="range" id="slider-angle" min="0" max="180" step="1" value="27">
+              <div class="btn-row">
+                <button type="button" class="btn" data-preset-angle="27" data-i18n="preset_north">27° Talud NNE</button>
+                <button type="button" class="btn" data-preset-angle="60" data-i18n="preset_asc">60° Ascensión</button>
+                <button type="button" class="btn" data-preset-angle="126" data-i18n="preset_sg">126° Georgias ESE</button>
+              </div>
+            </div>
+
+            <div class="control-bar">
+              <div class="control-header">
+                <label for="slider-torp-depth" data-i18n="slider_torp_label">Profundidad hipotética torpedo Spearfish (~450 kg TNT eq.)</label>
+                <span class="control-val" id="val-torp-depth">40 m → 621 ms</span>
+              </div>
+              <input type="range" id="slider-torp-depth" min="20" max="300" step="5" value="40">
+            </div>
+
+            <div>
+              <div class="audio-meta" style="margin-bottom:0.45rem;">
+                <span class="badge badge-muted" data-i18n="synth_badge">Demostración acústica del modelo físico (sintetizada)</span>
+              </div>
+              <div class="btn-row">
+                <button type="button" class="btn btn-primary" id="btn-synth-implosion" data-i18n="btn_synth_impl">▶ Oír doblete en θ</button>
+                <button type="button" class="btn btn-amber" id="btn-synth-mk54" data-i18n="btn_synth_mk54">▶ Oír bomba Mk 54 (3 burbujas)</button>
+                <button type="button" class="btn" id="btn-synth-torp" data-i18n="btn_synth_torp">▶ Oír torpedo Spearfish</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Azimuthal cepstrum chart + readouts -->
+          <div class="panel stack">
+            <div>
+              <h3 data-i18n="cep_chart_title">Retardo acústico medido en 9 direcciones (Vergoz et al., 2021)</h3>
+              <div class="audio-meta" id="cep-stats-line"></div>
+            </div>
+
+            <div class="canvas-box chart-h-310">
+              <canvas id="chart-cepstrum"></canvas>
+              <div class="canvas-tooltip" id="tt-cepstrum"></div>
+            </div>
+
+            <div class="readout-strip">
+              <div class="readout-box">
+                <div class="readout-k" data-i18n="ro_impl_k">Implosión en θ</div>
+                <div class="readout-v" id="ro-impl-v" style="color:var(--cyan);">352.5 ms</div>
+              </div>
+              <div class="readout-box">
+                <div class="readout-k" data-i18n="ro_mk54_k">Bomba Mk 54 real</div>
+                <div class="readout-v" id="ro-mk54-v" style="color:var(--amber);">454 ± 1 ms</div>
+              </div>
+              <div class="readout-box">
+                <div class="readout-k" data-i18n="ro_torp_k">Torpedo Spearfish</div>
+                <div class="readout-v" id="ro-torp-v" style="color:var(--rose);">621 ms</div>
+              </div>
+            </div>
+
+            <div class="note-box" data-i18n="cep_takeaway"></div>
+          </div>
+        </div>
+
+        <!-- Bottom row: 4h H2 pre-implosion scan + Bruce Rule volume falsification -->
+        <div class="grid-2" style="margin-top:1.2rem;">
+          <div class="panel">
+            <h3 data-i18n="h2_scan_title">Barrido sísmico previo: 4 horas antes de la implosión</h3>
+            <p class="audio-caption" style="margin-bottom:0.75rem;" data-i18n="h2_scan_desc"></p>
+            <div class="canvas-box chart-h-240">
+              <canvas id="chart-h2-scan"></canvas>
+              <div class="canvas-tooltip" id="tt-h2-scan"></div>
+            </div>
+            <div class="legend-row">
+              <span class="legend-item"><span class="swatch" style="background:var(--cyan);"></span><span data-i18n="leg_h2_joint">Coincidencia conjunta Malvinas + Tornquist</span></span>
+              <span class="legend-item"><span class="swatch" style="background:var(--amber);"></span><span data-i18n="leg_h2_mk54">Nivel bomba real Mk 54 (~105 kg TNT)</span></span>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h3 data-i18n="rule_title">¿Por qué falló el famoso cálculo de "5.700 kg de TNT"?</h3>
+            <p class="audio-caption" data-i18n="rule_desc"></p>
+            <div class="volume-compare" id="rule-bars"></div>
+            <div class="note-box amber" style="margin-top:0.9rem;" data-i18n="rule_takeaway"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 3: INTERACTIVE MAP & STORM -->
+    <section id="ruta">
+      <div class="container">
+        <div class="eyebrow">
+          <span class="eyebrow-dot"></span>
+          <span data-i18n="route_eyebrow">Cinemática WGS84 y meteorología oceánica (14–15 Nov 2017)</span>
+        </div>
+        <h2 data-i18n="route_title">La ruta de 98 km y el temporal confirmado por dos modelos</h2>
+        <p class="section-intro" data-i18n="route_intro"></p>
+
+        <div class="grid-2-wide">
+          <!-- Interactive slope map -->
+          <div class="panel stack">
+            <div class="audio-station-header" style="margin-bottom:0;">
+              <div>
+                <h3 data-i18n="map_title">Mapa real del talud continental patagónico (GMRT)</h3>
+                <div class="audio-meta" id="map-hover-readout" data-i18n="map_hover_hint">Pasá el cursor o tocá el mapa para ver profundidad y puntos</div>
+              </div>
+              <span class="badge badge-cyan" id="map-miss-badge">Error estima: 4.9 km</span>
+            </div>
+
+            <div class="canvas-box chart-h-390">
+              <canvas id="canvas-route-map"></canvas>
+              <div class="canvas-tooltip" id="tt-route-map"></div>
+            </div>
+
+            <div class="control-bar">
+              <div class="control-header">
+                <label for="slider-time" data-i18n="slider_time_label">Recorrer las 10,4 horas desde el último GPS (00:28 → 10:51 ART)</label>
+                <span class="control-val" id="val-route-time">10:51 ART (13:51 UTC)</span>
+              </div>
+              <input type="range" id="slider-time" min="0" max="100" step="1" value="100">
+              <div class="btn-row">
+                <button type="button" class="btn active" id="toggle-ellipses" data-i18n="btn_ellipses">Localizaciones acústicas</button>
+                <button type="button" class="btn active" id="toggle-dr" data-i18n="btn_dr">Estima 080°→015° + corriente</button>
+                <button type="button" class="btn" id="toggle-dec01" data-i18n="btn_dec01">Bomba 01 Dic Mk 54</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Storm dual-reanalysis chart + regional distances -->
+          <div class="panel stack">
+            <div>
+              <h3 data-i18n="storm_title">Temporal del 14–15 Nov: ERA5-Ocean vs. CSIRO CAWCR</h3>
+              <div class="audio-meta" id="storm-corr-line"></div>
+            </div>
+
+            <div class="canvas-box chart-h-310">
+              <canvas id="chart-storm"></canvas>
+              <div class="canvas-tooltip" id="tt-storm"></div>
+            </div>
+
+            <div class="legend-row">
+              <span class="legend-item"><span class="swatch" style="background:var(--cyan);"></span><span>ECMWF ERA5-Ocean (H<sub>s</sub>)</span></span>
+              <span class="legend-item"><span class="swatch" style="background:var(--emerald);"></span><span>CSIRO CAWCR WW3 (H<sub>s</sub>)</span></span>
+              <span class="legend-item"><span class="swatch" style="background:var(--amber);"></span><span data-i18n="leg_hmax">Ola máxima esperada en 20 min (H<sub>max</sub>)</span></span>
+            </div>
+
+            <div class="readout-strip">
+              <div class="readout-box">
+                <div class="readout-k" data-i18n="ro_dist_mdp">A Mar del Plata</div>
+                <div class="readout-v" id="ro-dist-mdp">898 km</div>
+              </div>
+              <div class="readout-box">
+                <div class="readout-k" data-i18n="ro_dist_com">A Comodoro Rivadavia</div>
+                <div class="readout-v" id="ro-dist-com">599 km</div>
+              </div>
+              <div class="readout-box">
+                <div class="readout-k" data-i18n="ro_dist_mal">Al norte de Malvinas</div>
+                <div class="readout-v" id="ro-dist-mal">654 km</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 4: CANYON BATHYMETRY & SONAR PIXEL SIMULATOR -->
+    <section id="canon">
+      <div class="container">
+        <div class="eyebrow">
+          <span class="eyebrow-dot"></span>
+          <span data-i18n="canyon_eyebrow">Hallazgo propio #2 · Batimetría cruda NOAA NCEI (AT39-02C)</span>
+        </div>
+        <h2 data-i18n="canyon_title">Por qué el buque Atlantis pasó a 85 m por arriba sin verlo</h2>
+        <p class="section-intro" data-i18n="canyon_intro"></p>
+
+        <div class="grid-2">
+          <!-- Canyon DEM + Atlantis passes -->
+          <div class="panel stack">
+            <div class="audio-station-header" style="margin-bottom:0;">
+              <div>
+                <h3 data-i18n="canyon_map_title">Cañón submarino real (±3 km · NOAA NCEI EM122)</h3>
+                <div class="audio-meta" id="canyon-depth-meta"></div>
+              </div>
+              <span class="badge badge-amber" data-i18n="badge_atlantis_85">AT39-02C: 85.4 m</span>
+            </div>
+
+            <div class="canvas-box chart-h-340">
+              <canvas id="canvas-canyon-map"></canvas>
+              <div class="canvas-tooltip" id="tt-canyon-map"></div>
+            </div>
+
+            <div class="btn-row">
+              <button type="button" class="btn active" id="toggle-atlantis" data-i18n="btn_atlantis_tracks">Mostrar pasadas del R/V Atlantis</button>
+              <button type="button" class="btn" id="toggle-gebco-shift" data-i18n="btn_gebco_shift">Mostrar corrimiento GEBCO (391 m)</button>
+            </div>
+
+            <div class="canvas-box chart-h-240">
+              <canvas id="chart-canyon-profile"></canvas>
+              <div class="canvas-tooltip" id="tt-canyon-profile"></div>
+            </div>
+          </div>
+
+          <!-- Interactive Sonar Resolution & Shadow Simulator -->
+          <div class="panel stack">
+            <div>
+              <h3 data-i18n="sonar_sim_title">Simulador de sonar: píxeles de 16 m vs. 4 cm</h3>
+              <div class="audio-meta" data-i18n="sonar_sim_sub">Compará cómo ve el mismo submarino (65,9 × 7,3 m) cada tecnología usada entre 2017 y 2018</div>
+            </div>
+
+            <div class="tab-bar">
+              <button type="button" class="btn active" data-sonar-mode="em122" data-i18n="mode_em122">1. Atlantis EM122 (16,3 m)</button>
+              <button type="button" class="btn" data-sonar-mode="towed" data-i18n="mode_towed">2. Sonar remolcado (meseta)</button>
+              <button type="button" class="btn" data-sonar-mode="auv" data-i18n="mode_auv">3. Dron Ocean Infinity (4 cm)</button>
+            </div>
+
+            <div class="canvas-box chart-h-270">
+              <canvas id="canvas-sonar-sim"></canvas>
+            </div>
+
+            <div class="control-bar">
+              <div class="control-header">
+                <label for="slider-grazing" data-i18n="slider_grazing_label">Ángulo rasante del sonar sobre el cañón</label>
+                <span class="control-val" id="val-grazing">7°</span>
+              </div>
+              <input type="range" id="slider-grazing" min="0" max="9" step="1" value="2">
+            </div>
+
+            <div class="readout-strip">
+              <div class="readout-box">
+                <div class="readout-k" data-i18n="ro_pixel_k">Tamaño de píxel</div>
+                <div class="readout-v" id="ro-pixel-v" style="color:var(--amber);">16.3 × 16.4 m</div>
+              </div>
+              <div class="readout-box">
+                <div class="readout-k" data-i18n="ro_shadow_k">Fondo en sombra (3D)</div>
+                <div class="readout-v" id="ro-shadow-v" style="color:var(--cyan);">0.0%</div>
+              </div>
+              <div class="readout-box">
+                <div class="readout-k" data-i18n="ro_detect_k">¿Se distingue el casco?</div>
+                <div class="readout-v" id="ro-detect-v" style="color:var(--rose);">No (2.45 m &lt; 3.86 m)</div>
+              </div>
+            </div>
+
+            <div class="note-box" id="sonar-mode-explain"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 5: MYTHS VS DATA & MATRIX -->
+    <section id="mitos">
+      <div class="container">
+        <div class="eyebrow">
+          <span class="eyebrow-dot"></span>
+          <span data-i18n="myths_eyebrow">En criollo · Preguntas frecuentes y límites de la evidencia</span>
+        </div>
+        <h2 data-i18n="myths_title">Mitos frecuentes frente a los datos abiertos</h2>
+        <p class="section-intro" data-i18n="myths_intro"></p>
+
+        <div class="myth-grid" id="myth-cards"></div>
+
+        <h3 style="margin:2.2rem 0 0.8rem;" data-i18n="matrix_title">Matriz forense completa (H1 vs. H2 vs. H3)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="th_obs">Observable abierto</th>
+                <th data-i18n="th_val">Medición</th>
+                <th data-i18n="th_h1">H1 · Falla + Implosión</th>
+                <th data-i18n="th_h2">H2 · Torpedo / Explosivo</th>
+                <th data-i18n="th_h3">H3 · Gestión / Búsqueda</th>
+              </tr>
+            </thead>
+            <tbody id="hyp-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer" id="datos">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <h3 data-i18n="footer_title">Ciencia abierta, reproducible y verificable</h3>
+          <p id="footer-provenance"></p>
+          <p data-i18n="footer_sources"></p>
+          <p style="color:var(--text-soft);font-size:0.8rem;" data-i18n="footer_dedication"></p>
+        </div>
+        <div>
+          <h3 data-i18n="footer_repro_title">Reproducí cada gráfico y audio en tu máquina</h3>
+          <p style="margin:0.25rem 0 0.5rem;" data-i18n="footer_repro_desc"></p>
+          <code class="code-cmd">python analysis/run.py --verify</code>
+          <div class="btn-row" style="margin-top:0.85rem;">
+            <a class="btn" href="data.json" target="_blank" rel="noopener" data-i18n="btn_raw_json">Descargar data.json</a>
+            <a class="btn" href="audio/shel_nov15_implosion.wav" download data-i18n="btn_raw_wav">Descargar WAV Santa Elena</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <script src="data.js" defer></script>
+  <script src="app.js" defer></script>
+</body>
+</html>
