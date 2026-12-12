@@ -1,6 +1,6 @@
 # ARA *San Juan* (S-42) · Open Geophysical, Seismic & Bathymetric Reconstruction
 
-**Español:** [`README.md`](README.md) · **English** · **Interactive Web Explorer (GitHub Pages):** [`docs/index.html`](docs/index.html) *(serve locally with `python3 -m http.server -d docs 8000` or enable GitHub Pages on `/docs`)*
+**Español:** [`README.md`](README.md) · **English** · **Interactive Web Explorer:** [haraldshaw.github.io/ara-san-juan](https://haraldshaw.github.io/ara-san-juan/) *(source in [`docs/`](docs/index.html); serve locally with `python3 -m http.server -d docs 8000`)*
 
 On November 15, 2017 at **13:51 UTC** (10:51 ART), the Argentine Navy submarine **ARA *San Juan* (S-42)** imploded along the Patagonian continental slope, 599 km east of Comodoro Rivadavia and 654 km north of the Falkland/Malvinas Islands. One year later, on November 16, 2018 at 23:50 ART, R/V *Seabed Constructor* (Ocean Infinity) confirmed the wreck at **`45°56′59″S, 59°46′22″W`** inside a submarine canyon over 900 m deep.
 

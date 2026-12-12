@@ -1,6 +1,6 @@
 # ARA *San Juan* (S-42) · Reconstrucción Geofísica, Sísmica y Batimétrica Abierta
 
-**Español** · **English:** [`README.en.md`](README.en.md) · **Web interactiva (GitHub Pages):** [`docs/index.html`](docs/index.html) *(local: `python3 -m http.server -d docs 8000`)*
+**Español** · **English:** [`README.en.md`](README.en.md) · **Web interactiva:** [haraldshaw.github.io/ara-san-juan](https://haraldshaw.github.io/ara-san-juan/) *(código en [`docs/`](docs/index.html); local: `python3 -m http.server -d docs 8000`)*
 
 El 15 de noviembre de 2017 a las **13:51 UTC** (10:51 ART), el submarino argentino **ARA *San Juan* (S-42)** implosionó en el talud continental patagónico, 599 km al este de Comodoro Rivadavia y 654 km al norte de las Islas Malvinas. Un año después, el 16 de noviembre de 2018 a las 23:50 ART, el buque *Seabed Constructor* (Ocean Infinity) confirmó el pecio en **`45°56′59″S, 59°46′22″W`**, dentro de un cañón submarino a más de 900 m de profundidad.
 

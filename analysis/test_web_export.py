@@ -329,10 +329,21 @@ class TestWebExport(unittest.TestCase):
         from PIL import Image
 
         self.assertIn("<!-- SOCIAL_META_START -->", html)
-        self.assertIn('name="twitter:card" content="summary"', html)
         # Never ship an invalid relative og:image URL (OGP/Twitter require absolute https://)
         self.assertNotIn('property="og:image" content="og-preview.png"', html)
         self.assertNotIn('name="twitter:image" content="og-preview.png"', html)
+        m_og_img = re.search(r'<meta property="og:image" content="([^"]+)">', html)
+        m_tw_img = re.search(r'<meta name="twitter:image" content="([^"]+)">', html)
+        if m_og_img or m_tw_img:
+            self.assertIsNotNone(m_og_img, "twitter:image requires matching og:image")
+            self.assertIsNotNone(m_tw_img, "og:image requires matching twitter:image")
+            assert m_og_img is not None and m_tw_img is not None
+            self.assertTrue(m_og_img.group(1).startswith("https://"))
+            self.assertTrue(m_og_img.group(1).endswith("/og-preview.png"))
+            self.assertEqual(m_og_img.group(1), m_tw_img.group(1))
+            self.assertIn('name="twitter:card" content="summary_large_image"', html)
+        else:
+            self.assertIn('name="twitter:card" content="summary"', html)
         self.assertIn('href="favicon.svg"', html)
         self.assertTrue((docs_dir / "favicon.svg").is_file())
         og_path = docs_dir / "og-preview.png"
