@@ -108,6 +108,9 @@ def sonify_seismic_to_wav(
     arr = np.asarray(signal, dtype=np.float64)
     if arr.ndim != 1 or arr.size < 16 or not np.all(np.isfinite(arr)):
         raise ValueError("Input waveform must be a finite 1D array with >= 16 samples")
+    if isinstance(target_fs, bool) or not isinstance(target_fs, (int, np.integer)):
+        raise ValueError("target_fs must be a positive integer")
+    target_fs_int = int(target_fs)
     if not (
         math.isfinite(fs)
         and math.isfinite(speedup)
@@ -115,7 +118,7 @@ def sonify_seismic_to_wav(
         and math.isfinite(fade_s)
     ):
         raise ValueError("fs, speedup, target_peak, and fade_s must be finite")
-    if fs <= 0.0 or speedup <= 0.0 or target_fs <= 0 or fade_s < 0.0:
+    if fs <= 0.0 or speedup <= 0.0 or target_fs_int <= 0 or fade_s < 0.0:
         raise ValueError("fs, speedup, and target_fs must be positive (fade_s >= 0)")
     if not (0.0 < target_peak <= 1.0):
         raise ValueError("target_peak must lie in (0, 1]")
@@ -126,11 +129,21 @@ def sonify_seismic_to_wav(
     eff_int = int(round(effective_fs))
     if eff_int < 1:
         raise ValueError(f"Effective sample rate fs*speedup={effective_fs} must round to >= 1 Hz")
-    ratio = Fraction(int(target_fs), eff_int).limit_denominator(1000)
+    ratio = Fraction(target_fs_int, eff_int).limit_denominator(1000)
+    if ratio.numerator < 1 or ratio.denominator < 1:
+        raise ValueError(
+            f"Unsupported resampling ratio target_fs={target_fs_int} / effective_fs={effective_fs}"
+        )
+    exact_ratio = target_fs_int / effective_fs
+    approx_ratio = ratio.numerator / ratio.denominator
+    if abs(approx_ratio / exact_ratio - 1.0) > 0.01:
+        raise ValueError(
+            f"Resampling ratio {target_fs_int}/{effective_fs:.2f} exceeds 1% rational accuracy bound"
+        )
     audio = resample_poly(arr, ratio.numerator, ratio.denominator).astype(np.float64)
 
     # Apply gentle raised-cosine edge fades so browser playback never clicks
-    n_fade = min(len(audio) // 6, max(1, int(round(fade_s * target_fs))))
+    n_fade = min(len(audio) // 6, max(1, int(round(fade_s * target_fs_int))))
     if n_fade > 1:
         ramp = 0.5 * (1.0 - np.cos(np.linspace(0.0, math.pi, n_fade)))
         audio[:n_fade] *= ramp
@@ -151,16 +164,16 @@ def sonify_seismic_to_wav(
     with wave.open(str(out_wav), "wb") as wf:
         wf.setnchannels(1)
         wf.setsampwidth(2)
-        wf.setframerate(int(target_fs))
+        wf.setframerate(target_fs_int)
         wf.writeframes(pcm.tobytes())
 
     return {
         "file": f"audio/{out_wav.name}",
         "speedup": float(speedup),
         "orig_fs_hz": float(fs),
-        "audio_fs_hz": int(target_fs),
+        "audio_fs_hz": target_fs_int,
         "real_duration_s": round(float(arr.size / fs), 2),
-        "audio_duration_s": round(float(pcm.size / target_fs), 3),
+        "audio_duration_s": round(float(pcm.size / target_fs_int), 3),
         "gain_scale": float(scale),
         "peak_norm": round(float(np.max(np.abs(scaled))), 4),
         "rms_norm": round(float(np.sqrt(np.mean(scaled**2))), 4),
@@ -279,10 +292,34 @@ def _export_sofar_corridors(cache_bathy: Path, basin_df: pd.DataFrame) -> dict[s
         else:
             dkm = np.array([p[3] / 1000.0 for p in pts], dtype=float)
             zm = np.array([p[2] for p in pts], dtype=float)
-        idx = np.linspace(0, len(dkm) - 1, min(140, len(dkm)), dtype=int)
+        # Shallowest-preserving block decimation plus exact open-ocean shallowest point
+        # so narrow seamounts (e.g. Rio Grande Rise -714.5 m on HA10N, -1175.8 m on II.SHEL)
+        # match results/sofar_profiles.csv to within 0.1 m.
+        total_km = float(entry.get("dist_km", entry.get("geodesic_km", dkm[-1])))
+        tail_margin = 85.0 if total_km > 2500.0 else 35.0
+        open_idx = np.where((dkm >= 15.0) & (dkm <= total_km - tail_margin) & np.isfinite(zm))[0]
+        forced_idx: set[int] = {0, len(dkm) - 1}
+        if open_idx.size > 0:
+            forced_idx.add(int(open_idx[int(np.argmax(zm[open_idx]))]))
+
+        n_pts = len(dkm)
+        n_bins = min(140, n_pts)
+        if n_pts <= n_bins:
+            sel_idx = list(range(n_pts))
+        else:
+            edges = np.linspace(0, n_pts, n_bins + 1, dtype=int)
+            picked = set(forced_idx)
+            for a, b in zip(edges[:-1], edges[1:]):
+                if b <= a:
+                    continue
+                seg = zm[a:b]
+                fin = np.where(np.isfinite(seg))[0]
+                pick = a + int(fin[int(np.argmax(seg[fin]))]) if fin.size > 0 else a
+                picked.add(pick)
+            sel_idx = sorted(picked)
         curves[key.replace("_", ".")] = {
-            "dist_km": [round(float(dkm[i]), 1) for i in idx],
-            "depth_m": [_clean_float(zm[i], 0) for i in idx],
+            "dist_km": [round(float(dkm[i]), 1) for i in sel_idx],
+            "depth_m": [_clean_float(zm[i], 1) for i in sel_idx],
         }
 
     summary = []

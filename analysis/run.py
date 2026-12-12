@@ -247,11 +247,12 @@ def main(argv: list[str] | None = None) -> None:
             flush=True,
         )
 
-    bundle_tail = "" if args.no_web else ", and web bundle"
     if args.verify:
-        print(f"Done! Verified sources.sha256 and rebuilt 5 plates, 8 CSV tables{bundle_tail}.", flush=True)
+        tail = "" if args.no_web else ", and web bundle"
+        print(f"Done! Verified sources.sha256 and rebuilt 5 plates, 8 CSV tables{tail}.", flush=True)
     else:
-        print(f"Done! Rebuilt 5 plates, 8 CSV tables{bundle_tail}, and sources.sha256.", flush=True)
+        mid = "" if args.no_web else ", web bundle"
+        print(f"Done! Rebuilt 5 plates, 8 CSV tables{mid}, and sources.sha256.", flush=True)
 
 
 if __name__ == "__main__":

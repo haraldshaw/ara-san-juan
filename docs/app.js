@@ -24,6 +24,7 @@
     sonarMode: "em122", // "em122" | "towed" | "auv"
     grazingIdx: 2, // index into canyon.shadow_curves (2 => 7 deg)
     audioCtx: null,
+    loadErrorDetail: null,
   };
 
   // ---------------------------------------------------------------------------
@@ -978,7 +979,9 @@
           sp.key === "II.SHEL"
             ? `● II.SHEL 5,988 km (${t("lbl_clear_corridor")})`
             : sp.key === "HA10N"
-            ? "● HA10N (Río Grande -715 m)"
+            ? state.lang === "en"
+              ? "● HA10N (Rio Grande -715 m)"
+              : "● HA10N (Río Grande -715 m)"
             : `● II.EFI 649 km (${t("lbl_blocked")})`;
         ctx.fillText(lbl, lx, pad.t + 16 + i * 16);
       });
@@ -1127,7 +1130,7 @@
     const pad = { l: 54, r: 22, t: 22, b: 42 };
     const cw = w - pad.l - pad.r;
     const ch = h - pad.t - pad.b;
-    const minY = 260;
+    const minY = Math.min(260, Math.floor((torpMs - 30) / 50) * 50);
     const maxY = Math.max(660, Math.ceil((torpMs + 40) / 50) * 50);
 
     const xMap = (deg) => pad.l + (deg / 180) * cw;
@@ -1135,7 +1138,8 @@
 
     // Grid
     ctx.font = "11px ui-monospace, monospace";
-    for (let v = 300; v <= maxY; v += 100) {
+    const yStart = Math.ceil(minY / 100) * 100;
+    for (let v = yStart; v <= maxY; v += 100) {
       const y = yMap(v);
       ctx.strokeStyle = "rgba(148,184,218,0.12)";
       ctx.beginPath();
@@ -1162,7 +1166,7 @@
     ctx.fillText(t("y_delay"), 0, 0);
     ctx.restore();
 
-    // Spearfish torpedo flat isotropic prediction
+    // Spearfish torpedo flat isotropic prediction (clamped cleanly inside plot)
     const yTorp = yMap(torpMs);
     ctx.strokeStyle = "#fb7185";
     ctx.lineWidth = 2;
@@ -1174,7 +1178,8 @@
     ctx.setLineDash([]);
     ctx.fillStyle = "#fb7185";
     ctx.textAlign = "left";
-    ctx.fillText(`${t("lbl_torp_pred")} (${state.torpDepthM} m): ${Math.round(torpMs)} ms`, pad.l + 6, yTorp - 6);
+    const torpLblY = Math.max(pad.t + 12, Math.min(pad.t + ch - 6, yTorp - 6));
+    ctx.fillText(`${t("lbl_torp_pred")} (${state.torpDepthM} m): ${Math.round(torpMs)} ms`, pad.l + 6, torpLblY);
 
     // Dec 1 Mk 54 flat line + points
     const yDec = yMap(cep.dec01_mean_ms);
@@ -1891,12 +1896,17 @@
       ctx.beginPath();
       ctx.arc(gx, gy, 5.5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.textAlign = "left";
       ctx.font = "bold 10px ui-monospace, monospace";
-      ctx.fillText(`GMRT/GEBCO (${Math.round(can.gebco_shift_m)} m SE)`, gx + 8, gy + 4);
+      const gLbl = `GMRT/GEBCO (${Math.round(can.gebco_shift_m)} m SE)`;
+      const gW = ctx.measureText(gLbl).width;
+      ctx.fillStyle = "rgba(6, 15, 25, 0.80)";
+      ctx.fillRect(gx + 6, gy + 4, gW + 8, 15);
+      ctx.fillStyle = "#c4b5fd";
+      ctx.textAlign = "left";
+      ctx.fillText(gLbl, gx + 10, gy + 15);
     }
 
-    // Wreck marker at (0,0)
+    // Wreck marker at (0,0) with non-overlapping pill positioned below-left
     const wx = xMap(0);
     const wy = yMap(0);
     ctx.fillStyle = "#fb7185";
@@ -1906,10 +1916,14 @@
     ctx.arc(wx, wy, 6.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = "#ffffff";
-    ctx.textAlign = "left";
     ctx.font = "bold 10.5px ui-monospace, monospace";
-    ctx.fillText(`S-42 (${can.wreck_z_ncei_m} m)`, wx + 9, wy + 15);
+    const sLbl = `S-42 (${can.wreck_z_ncei_m} m)`;
+    const sW = ctx.measureText(sLbl).width;
+    ctx.fillStyle = "rgba(6, 15, 25, 0.80)";
+    ctx.fillRect(wx - 14 - sW, wy + 5, sW + 8, 15);
+    ctx.fillStyle = "#ffffff";
+    ctx.textAlign = "right";
+    ctx.fillText(sLbl, wx - 10, wy + 16);
 
     canyonMapGeom = { ox, oy, size, ext, dg };
   }
@@ -2014,12 +2028,20 @@
     ctx.arc(xMap(0), wy, 5, 0, Math.PI * 2);
     ctx.fill();
 
-    // Compact legend
+    // Compact responsive legend (stacks on narrow mobile viewports to avoid right-edge clipping)
+    const leg1 = "— NOAA NCEI (AT39-02C)";
+    const leg2 = `— GMRT/GEBCO (${Math.round(state.data.canyon.gebco_shift_m)} m SE)`;
     ctx.textAlign = "left";
     ctx.fillStyle = "#38bdf8";
-    ctx.fillText("— NOAA NCEI (AT39-02C)", pad.l + 8, pad.t + 14);
+    ctx.fillText(leg1, pad.l + 8, pad.t + 14);
     ctx.fillStyle = "#a78bfa";
-    ctx.fillText(`— GMRT/GEBCO (${Math.round(state.data.canyon.gebco_shift_m)} m SE)`, pad.l + 178, pad.t + 14);
+    const w1 = ctx.measureText(leg1).width;
+    const w2 = ctx.measureText(leg2).width;
+    if (pad.l + 18 + w1 + w2 <= w - pad.r) {
+      ctx.fillText(leg2, pad.l + 18 + w1, pad.t + 14);
+    } else {
+      ctx.fillText(leg2, pad.l + 8, pad.t + 28);
+    }
 
     canyonProfGeom = { pad, cw, ch, minS, maxS, p };
   }
@@ -2263,7 +2285,7 @@
       `${h2.prior_events_count} coincident events >= ${fmt(h2.threshold, 1)} (max prior ${fmt(h2.max_pre1350_joint_snr, 2)}; Mk 54 ~105 kg TNT scored ${fmt(h2.dec01_benchmark.joint_snr, 2)})`,
       `Nov 15 1C SNR=${fmt(sh.snr_1c_nov15, 2)} (3C=${fmt(sh.snr_3c_10, 2)}, +${fmt(sh.peak_spec_snr_db, 1)} dB @ ${fmt(sh.peak_spec_freq_hz, 2)} Hz) vs Dec 1 1C SNR=${fmt(sh.snr_1c_dec01, 2)} (3C=${fmt(sh.dec01_snr_3c, 2)}, amp >= ${fmt(sh.nov15_to_dec01_amp_lb, 2)}x, E >= ${fmt(sh.nov15_to_dec01_energy_lb, 1)}x)`,
       `${fmt(gps.dist_to_wreck_km, 2)} km at ${fmt(gps.bearing_to_wreck_deg, 1)}° (${fmt(gps.required_soa_kn, 2)} kn); 080°->015° DR + 0.5 kn Malvinas Current misses by ${fmt(d.kinematics.dr_track.miss_km, 1)} km; ${Math.round(d.meta.references.malvinas_stanley.dist_km)} km N of Stanley`,
-      `r=${fmt(st.hs_r, 3)}; peak Hs=${fmt(st.peak_era5_hs_m, 2)} m (05:00Z) / ${fmt(st.peak_cawcr_hs_m, 2)} m (03:00Z), Hmax20 ${fmt(st.peak_hmax20_range_m[0], 1)}–${fmt(st.peak_hmax20_range_m[1], 1)} m, gusts ${fmt(st.peak_gust_kt, 1)} kn (2017-11-15 01:00Z)`,
+      `r=${fmt(st.hs_r, 3)}; peak Hs=${fmt(st.peak_era5_hs_m, 2)} m (${String(st.peak_era5_hs_utc).slice(11, 16)}Z) / ${fmt(st.peak_cawcr_hs_m, 2)} m (${String(st.peak_cawcr_hs_utc).slice(11, 16)}Z), Hmax20 ${fmt(st.peak_hmax20_range_m[0], 1)}–${fmt(st.peak_hmax20_range_m[1], 1)} m, gusts ${fmt(st.peak_gust_kt, 1)} kn (${String(st.peak_gust_utc).slice(0, 16).replace("T", " ")}Z)`,
       `Wreck on canyon floor ${fmt(can.wreck_z_ncei_m, 1)} m (ROV 940–947 m); AT39-02C passed ${fmt(atc.closest_approach_m, 1)} m overhead (${fmt(atc.footprint_along_m, 1)}x${fmt(atc.footprint_across_m, 1)} m beam, bump ${fmt(atc.beam_averaged_hull_bump_m, 2)} m < RMSE ${fmt(can.overlap_rmse_m, 2)} m); 7° shadow towed ${fmt(sh7.plateau_towed_50m_pct, 1)}% vs AUV ${fmt(sh7.terrain_auv_60m_pct, 1)}%`,
       `Pressure hull crushed inward, zero blast perforations or outward petaling, 2011 mid-life weld intact`,
     ];
@@ -2331,8 +2353,10 @@
       }
     });
     el.style.display = "block";
-    const left = Math.min(containerW - 220, Math.max(8, x + 12));
-    const top = Math.min(containerH - 72, Math.max(8, y - 16));
+    const tw = el.offsetWidth || 220;
+    const th = el.offsetHeight || 72;
+    const left = Math.min(Math.max(8, containerW - tw - 8), Math.max(8, x + 12));
+    const top = Math.min(Math.max(8, containerH - th - 8), Math.max(8, y - 16));
     el.style.left = `${left}px`;
     el.style.top = `${top}px`;
   }
@@ -2448,14 +2472,18 @@
             best = row;
           }
         });
-        const hh = Math.floor(best[0]);
-        const mm = Math.floor((best[0] - hh) * 60);
+        const totSec = Math.round(best[0] * 3600);
+        const hh = Math.floor(totSec / 3600) % 24;
+        const mm = Math.floor((totSec % 3600) / 60);
+        const ss = totSec % 60;
         showTooltip(
           ttH2,
           mx,
           my,
           [
-            { bold: `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")} UTC` },
+            {
+              bold: `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")} UTC`,
+            },
             `${t("lbl_joint_snr_tt")}: ${best[1]}`,
             `II.EFI.00: ${best[2]} · IU.TRQA: ${best[3]}`,
           ],
@@ -2653,7 +2681,7 @@
     document.getElementById("trqa-15-stats").textContent =
       `${dispLbl} ${fmt(trq.nov15_amp_z_nm, 2)} nm · R/T = ${fmt(trq.nov15_r_to_t, 1)} · SNR ${fmt(trq.nov15_snr, 2)}×`;
     document.getElementById("trqa-01-stats").textContent =
-      `${dispLbl} ${fmt(trq.dec01_amp_z_nm, 2)} nm · SNR ${fmt(trq.dec01_snr, 2)}× · ${trq.dec01_peak_utc}`;
+      `${dispLbl} ${fmt(trq.dec01_amp_z_nm, 2)} nm · SNR ${fmt(trq.dec01_snr, 2)}× · ${formatUtcTimeShort(trq.dec01_peak_utc, 1)}`;
 
     document.getElementById("cep-stats-line").textContent =
       `RMSE ${fmt(d.cepstrum.doublet_rmse_ms, 2)} ms vs ${fmt(d.cepstrum.isotropic_rmse_ms, 2)} ms · R²=${fmt(d.cepstrum.doublet_r2, 4)} · F=${fmt(d.cepstrum.f_stat, 1)} · ΔBIC=${fmt(d.cepstrum.delta_bic, 1)}`;
@@ -2710,7 +2738,26 @@
       renderRuleBars();
       renderMythsAndMatrix();
       redrawAllCanvases();
+    } else if (state.loadErrorDetail !== null) {
+      renderLoadError(state.loadErrorDetail);
     }
+  }
+
+  function renderLoadError(rawDetail) {
+    state.loadErrorDetail = String(rawDetail || "");
+    const box = document.getElementById("load-error");
+    box.style.display = "block";
+    const detail = escapeHtml(state.loadErrorDetail);
+    box.innerHTML =
+      state.lang === "en"
+        ? "<strong>Failed to load data.json.</strong><br>" +
+          "If you opened the file directly via <code>file://</code> without <code>data.js</code>, start a local server with " +
+          "<code>python3 -m http.server -d docs 8000</code> and visit <code>http://localhost:8000</code>.<br>" +
+          `Detail: ${detail}`
+        : "<strong>No se pudo cargar data.json.</strong><br>" +
+          "Si abriste el archivo directamente con <code>file://</code> sin <code>data.js</code>, levantá un servidor local con " +
+          "<code>python3 -m http.server -d docs 8000</code> y abrí <code>http://localhost:8000</code>.<br>" +
+          `Detalle: ${detail}`;
   }
 
   function redrawAllCanvases() {
@@ -2855,19 +2902,7 @@
       state.data = await resp.json();
       applyLanguage(state.lang);
     } catch (err) {
-      const box = document.getElementById("load-error");
-      box.style.display = "block";
-      const detail = escapeHtml(err && err.message ? err.message : String(err));
-      box.innerHTML =
-        state.lang === "en"
-          ? "<strong>Failed to load data.json.</strong><br>" +
-            "If you opened the file directly via <code>file://</code> without <code>data.js</code>, start a local server with " +
-            "<code>python3 -m http.server -d docs 8000</code> and visit <code>http://localhost:8000</code>.<br>" +
-            `Detail: ${detail}`
-          : "<strong>No se pudo cargar data.json.</strong><br>" +
-            "Si abriste el archivo directamente con <code>file://</code> sin <code>data.js</code>, levantá un servidor local con " +
-            "<code>python3 -m http.server -d docs 8000</code> y abrí <code>http://localhost:8000</code>.<br>" +
-            `Detalle: ${detail}`;
+      renderLoadError(err && err.message ? err.message : String(err));
     }
   }
 

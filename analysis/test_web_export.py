@@ -80,6 +80,15 @@ class TestWebExport(unittest.TestCase):
                 web_export.sonify_seismic_to_wav(np.ones(64), 40.0, out, speedup=float("nan"))
             with self.assertRaises(ValueError):
                 web_export.sonify_seismic_to_wav(np.ones(64), 40.0, out, fade_s=-0.1)
+            # Regression tests for target_fs type/NaN and Fraction.limit_denominator distortion
+            with self.assertRaises(ValueError):
+                web_export.sonify_seismic_to_wav(np.ones(64), 40.0, out, target_fs=float("nan"))  # type: ignore[arg-type]
+            with self.assertRaises(ValueError):
+                web_export.sonify_seismic_to_wav(np.ones(64), 40.0, out, target_fs=True)  # type: ignore[arg-type]
+            with self.assertRaises(ValueError):
+                web_export.sonify_seismic_to_wav(np.ones(64), 40.0, out, speedup=5e5)
+            with self.assertRaises(ValueError):
+                web_export.sonify_seismic_to_wav(np.ones(64), 40.0, out, speedup=40.0, target_fs=1)
 
     def test_sanitize_json_enforces_strict_rfc8259_and_numpy_bool(self) -> None:
         raw = {
@@ -176,6 +185,52 @@ class TestWebExport(unittest.TestCase):
         z_rows = data["kinematics"]["regional_bathy"]["z_m"]
         self.assertTrue(any(v is not None for v in z_rows[0]))
         self.assertTrue(any(v is not None for v in z_rows[-1]))
+
+        # Regression: exported SOFAR curves must preserve shallowest open-ocean seamounts
+        # within 1.0 m of results/sofar_profiles.csv (e.g. Rio Grande Rise -714.5 m on HA10N)
+        import pandas as pd
+
+        sofar_df = pd.read_csv(
+            Path(__file__).resolve().parent.parent / "results" / "sofar_profiles.csv"
+        ).set_index("station")
+        for sta in ("HA10N", "II.SHEL", "HA04S", "IU.TRIS"):
+            curve = data["seismic"]["sofar"]["curves"][sta]
+            dists = np.array(curve["dist_km"], dtype=float)
+            depths = np.array(
+                [np.nan if v is None else float(v) for v in curve["depth_m"]], dtype=float
+            )
+            total_km = float(sofar_df.loc[sta, "dist_km"])
+            tail_margin = 85.0 if total_km > 2500.0 else 35.0
+            open_mask = (dists >= 15.0) & (dists <= total_km - tail_margin) & np.isfinite(depths)
+            exported_shallowest = float(np.max(depths[open_mask]))
+            expected_shallowest = float(sofar_df.loc[sta, "open_shallowest_m"])
+            self.assertAlmostEqual(
+                exported_shallowest,
+                expected_shallowest,
+                delta=1.0,
+                msg=f"SOFAR peak erased for {sta}: exported {exported_shallowest} vs {expected_shallowest}",
+            )
+
+        # Regression: EN lookup dictionaries cover every data row (hypotheses, cepstrum, weekdays)
+        m_cep_en = re.search(r"const CEP_PATH_EN = \{(.*?)\n  \};", js, flags=re.S)
+        self.assertIsNotNone(m_cep_en)
+        assert m_cep_en is not None
+        cep_en_ids = set(re.findall(r'"([^"]+)"\s*:', m_cep_en.group(1)))
+        for p in data["cepstrum"]["points"]:
+            self.assertIn(p["id"], cep_en_ids, f"Missing EN cepstrum path for id={p['id']}")
+
+        m_wd_en = re.search(r"const WEEKDAY_EN = \{(.*?)\n  \};", js, flags=re.S)
+        self.assertIsNotNone(m_wd_en)
+        assert m_wd_en is not None
+        wd_en_keys = set(re.findall(r'"([^"]+)"\s*:', m_wd_en.group(1)))
+        for ctrl_row in data["seismic"]["shel"]["controls"]:
+            self.assertIn(ctrl_row["weekday"], wd_en_keys)
+
+        m_hyp_en = re.search(r"hypotheses_en:\s*\[(.*?)\n      \],", en_block, flags=re.S)
+        self.assertIsNotNone(m_hyp_en)
+        assert m_hyp_en is not None
+        en_hyp_count = len(re.findall(r"\n        \[", m_hyp_en.group(1)))
+        self.assertEqual(en_hyp_count, len(data["hypotheses"]))
 
         # Exact paired gain_scale per station + valid WAV files
         audio = data["seismic"]["audio"]
