@@ -102,7 +102,7 @@ def sonify_seismic_to_wav(
         fade_s: Raised-cosine fade-in/out duration in output seconds.
 
     Returns:
-        Metadata dict including `gain_scale`, `duration_s`, `real_duration_s`, `peak_norm`,
+        Metadata dict including `gain_scale`, `audio_duration_s`, `real_duration_s`, `peak_norm`,
         `rms_norm`, `bytes`.
     """
     arr = np.asarray(signal, dtype=np.float64)
@@ -110,6 +110,10 @@ def sonify_seismic_to_wav(
         raise ValueError("Input waveform must be a finite 1D array with >= 16 samples")
     if isinstance(target_fs, bool) or not isinstance(target_fs, (int, np.integer)):
         raise ValueError("target_fs must be a positive integer")
+    if any(isinstance(v, bool) for v in (fs, speedup, target_peak, fade_s)) or isinstance(
+        gain_scale, bool
+    ):
+        raise ValueError("Numeric audio parameters must not be booleans")
     target_fs_int = int(target_fs)
     if not (
         math.isfinite(fs)
@@ -118,19 +122,26 @@ def sonify_seismic_to_wav(
         and math.isfinite(fade_s)
     ):
         raise ValueError("fs, speedup, target_peak, and fade_s must be finite")
-    if fs <= 0.0 or speedup <= 0.0 or target_fs_int <= 0 or fade_s < 0.0:
-        raise ValueError("fs, speedup, and target_fs must be positive (fade_s >= 0)")
+    if fs <= 0.0 or speedup <= 0.0 or not (1 <= target_fs_int <= 384_000) or fade_s < 0.0:
+        raise ValueError("fs and speedup must be positive, target_fs in [1, 384000], fade_s >= 0")
     if not (0.0 < target_peak <= 1.0):
         raise ValueError("target_peak must lie in (0, 1]")
 
-    # Remove residual DC offset before resampling
-    arr = arr - float(np.mean(arr))
+    # Remove residual DC offset before resampling (guard against overflow on extreme float64 arrays)
+    mean_val = float(np.mean(arr))
+    if not math.isfinite(mean_val):
+        raise ValueError("Waveform amplitude overflows float64 arithmetic")
+    arr = arr - mean_val
+    if not np.all(np.isfinite(arr)):
+        raise ValueError("Centered waveform contains non-finite values")
     effective_fs = fs * speedup
+    if not math.isfinite(effective_fs):
+        raise ValueError("Effective sample rate fs*speedup overflowed")
     eff_int = int(round(effective_fs))
     if eff_int < 1:
         raise ValueError(f"Effective sample rate fs*speedup={effective_fs} must round to >= 1 Hz")
     ratio = Fraction(target_fs_int, eff_int).limit_denominator(1000)
-    if ratio.numerator < 1 or ratio.denominator < 1:
+    if ratio.numerator < 1 or ratio.denominator < 1 or ratio.numerator > 1000:
         raise ValueError(
             f"Unsupported resampling ratio target_fs={target_fs_int} / effective_fs={effective_fs}"
         )
@@ -141,23 +152,37 @@ def sonify_seismic_to_wav(
             f"Resampling ratio {target_fs_int}/{effective_fs:.2f} exceeds 1% rational accuracy bound"
         )
     audio = resample_poly(arr, ratio.numerator, ratio.denominator).astype(np.float64)
+    if not np.all(np.isfinite(audio)):
+        raise ValueError("Resampled audio contains non-finite values")
 
     # Apply gentle raised-cosine edge fades so browser playback never clicks
-    n_fade = min(len(audio) // 6, max(1, int(round(fade_s * target_fs_int))))
+    fade_samples = fade_s * target_fs_int
+    if not math.isfinite(fade_samples):
+        raise ValueError("fade_s * target_fs overflowed")
+    n_fade = min(len(audio) // 6, max(1, int(round(fade_samples))))
     if n_fade > 1:
         ramp = 0.5 * (1.0 - np.cos(np.linspace(0.0, math.pi, n_fade)))
         audio[:n_fade] *= ramp
         audio[-n_fade:] *= ramp[::-1]
 
     raw_peak = float(np.max(np.abs(audio)))
+    if not math.isfinite(raw_peak):
+        raise ValueError("Audio peak amplitude overflowed")
     if gain_scale is None:
-        scale = (target_peak / raw_peak) if raw_peak > 0.0 else 1.0
+        if raw_peak == 0.0:
+            scale = 1.0
+        else:
+            scale = target_peak / raw_peak
+            if not math.isfinite(scale):
+                raise ValueError("Subnormal signal cannot be linearly normalized safely")
     else:
         if not (math.isfinite(gain_scale) and gain_scale > 0.0):
             raise ValueError("gain_scale must be finite and positive")
         scale = float(gain_scale)
 
     scaled = np.clip(audio * scale, -0.99, 0.99)
+    if not np.all(np.isfinite(scaled)):
+        raise ValueError("Scaled audio contains non-finite values")
     pcm = np.rint(scaled * 32767.0).astype("<i2")
 
     out_wav.parent.mkdir(parents=True, exist_ok=True)

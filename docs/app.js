@@ -895,11 +895,12 @@
         ctx.fillText(`${fmt(r.snr_1c, 2)}`, cx, y - 6);
 
         ctx.fillStyle = "#9eb3c8";
-        ctx.font = "10px ui-monospace, monospace";
-        ctx.fillText(r.day.slice(5), cx, pad.t + ch + 16);
+        ctx.font = w < 460 ? "9px ui-monospace, monospace" : "10px ui-monospace, monospace";
+        const xLbl = w < 460 ? r.day.slice(8) : r.day.slice(5);
+        ctx.fillText(xLbl, cx, pad.t + ch + 15);
         if (isNov15 || isDec01) {
           ctx.fillStyle = isNov15 ? "#34d399" : "#fdba74";
-          ctx.fillText(isNov15 ? "S-42" : "Mk54", cx, pad.t + ch + 30);
+          ctx.fillText(isNov15 ? "S-42" : "Mk54", cx, pad.t + ch + 29);
         }
         bars.push({ x0: cx - barW / 2, x1: cx + barW / 2, row: r });
       });
@@ -907,7 +908,8 @@
     } else {
       capEl.textContent = t("tab_sofar_caption");
       const curves = state.data.seismic.sofar.curves;
-      const pad = { l: 58, r: 24, t: 24, b: 42 };
+      const narrow = w < 480;
+      const pad = { l: narrow ? 50 : 58, r: narrow ? 16 : 24, t: 24, b: 42 };
       const cw = w - pad.l - pad.r;
       const ch = h - pad.t - pad.b;
       const maxX = 6400;
@@ -918,7 +920,7 @@
       const yMap = (z) => pad.t + ((maxZ - z) / (maxZ - minZ)) * ch;
 
       // Grid
-      ctx.font = "11px ui-monospace, monospace";
+      ctx.font = narrow ? "10px ui-monospace, monospace" : "11px ui-monospace, monospace";
       for (let z = 0; z >= -6000; z -= 1000) {
         const y = yMap(z);
         ctx.strokeStyle = z === -1000 ? "rgba(56,189,248,0.45)" : "rgba(148,184,218,0.12)";
@@ -930,14 +932,15 @@
         ctx.setLineDash([]);
         ctx.fillStyle = z === -1000 ? "#38bdf8" : "#758da6";
         ctx.textAlign = "right";
-        ctx.fillText(`${z} m`, pad.l - 7, y + 4);
+        ctx.fillText(narrow ? `${z}` : `${z} m`, pad.l - 6, y + 4);
       }
 
-      for (let km = 0; km <= 6000; km += 1000) {
+      const kmStep = narrow ? 2000 : 1000;
+      for (let km = 0; km <= 6000; km += kmStep) {
         const x = xMap(km);
         ctx.fillStyle = "#758da6";
         ctx.textAlign = "center";
-        ctx.fillText(`${km} km`, x, pad.t + ch + 18);
+        ctx.fillText(narrow ? `${km}` : `${km} km`, x, pad.t + ch + 18);
       }
       ctx.fillStyle = "#9eb3c8";
       ctx.fillText(t("lbl_dist_km"), pad.l + cw / 2, h - 6);
@@ -969,27 +972,47 @@
         ctx.stroke();
       });
 
-      // Legend top right
-      let lx = w - pad.r - 8;
+      // Responsive legend: top-right on desktop, compact bottom-right dark box on mobile (<480 px)
+      const lx = w - pad.r - 8;
       ctx.textAlign = "right";
-      ctx.font = "bold 11px ui-monospace, monospace";
-      specs.forEach((sp, i) => {
-        ctx.fillStyle = sp.color;
+      ctx.font = narrow ? "bold 9.5px ui-monospace, monospace" : "bold 11px ui-monospace, monospace";
+      const legLines = specs.map((sp) => {
         const lbl =
           sp.key === "II.SHEL"
-            ? `● II.SHEL 5,988 km (${t("lbl_clear_corridor")})`
+            ? narrow
+              ? `● II.SHEL (${t("lbl_clear_corridor")})`
+              : `● II.SHEL 5,988 km (${t("lbl_clear_corridor")})`
             : sp.key === "HA10N"
             ? state.lang === "en"
               ? "● HA10N (Rio Grande -715 m)"
               : "● HA10N (Río Grande -715 m)"
+            : narrow
+            ? `● II.EFI (${t("lbl_blocked")})`
             : `● II.EFI 649 km (${t("lbl_blocked")})`;
-        ctx.fillText(lbl, lx, pad.t + 16 + i * 16);
+        return { color: sp.color, lbl };
       });
+      if (narrow) {
+        const maxW = Math.max(...legLines.map((x) => ctx.measureText(x.lbl).width));
+        const boxH = 48;
+        const boxY = pad.t + ch - boxH - 4;
+        ctx.fillStyle = "rgba(6, 15, 25, 0.86)";
+        ctx.fillRect(lx - maxW - 8, boxY, maxW + 12, boxH);
+        legLines.forEach((item, i) => {
+          ctx.fillStyle = item.color;
+          ctx.fillText(item.lbl, lx, boxY + 13 + i * 14);
+        });
+      } else {
+        legLines.forEach((item, i) => {
+          ctx.fillStyle = item.color;
+          ctx.fillText(item.lbl, lx, pad.t + 16 + i * 16);
+        });
+      }
 
       // SOFAR label
       ctx.textAlign = "left";
       ctx.fillStyle = "#38bdf8";
-      ctx.fillText("SOFAR (~1,000 m)", pad.l + 8, yMap(-1000) - 5);
+      ctx.font = narrow ? "bold 9.5px ui-monospace, monospace" : "bold 11px ui-monospace, monospace";
+      ctx.fillText("SOFAR (~1,000 m)", pad.l + 6, yMap(-1000) - 5);
       shelExtraGeom = { mode: "sofar" };
     }
   }
@@ -1005,25 +1028,28 @@
     ctx.fillRect(0, 0, w, h);
 
     const cep = state.data.cepstrum;
-    const cx = w * 0.44;
-    const cy = h * 0.54;
+    const compact = w < 380;
+    const cx = w * (compact ? 0.45 : 0.44);
+    const cy = h * (compact ? 0.59 : 0.54);
+    const rOuter = compact ? 74 : 96;
+    const rInner = compact ? 42 : 54;
     const bowRad = ((cep.doublet_bow_heading_deg - 90) * Math.PI) / 180; // compass 0=up
     const rxRad = ((state.angleDeg - 90) * Math.PI) / 180;
 
     // Compass rings
     ctx.strokeStyle = "rgba(148,184,218,0.14)";
     ctx.lineWidth = 1;
-    [54, 96].forEach((r) => {
+    [rInner, rOuter].forEach((r) => {
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.stroke();
     });
     ctx.fillStyle = "#758da6";
-    ctx.font = "bold 11px ui-monospace, monospace";
+    ctx.font = compact ? "bold 10px ui-monospace, monospace" : "bold 11px ui-monospace, monospace";
     ctx.textAlign = "center";
-    ctx.fillText("N (0°)", cx, cy - 103);
-    ctx.fillText("S (180°)", cx, cy + 112);
-    ctx.fillText("E (90°)", cx + 122, cy + 4);
+    ctx.fillText("N (0°)", cx, cy - rOuter - 7);
+    ctx.fillText("S (180°)", cx, cy + rOuter + 14);
+    ctx.fillText("E (90°)", cx + rOuter + (compact ? 22 : 26), cy + 4);
 
     // Draw submarine hull rotated along bow heading (scale ~1.9 px/m -> 126 px long)
     ctx.save();
@@ -1085,7 +1111,7 @@
     ctx.fillText(`${fmt(cep.doublet_sep_m, 1)} m`, cx - 18, cy + 3);
 
     // Receiver ray
-    const rayLen = Math.min(w * 0.44, 118);
+    const rayLen = Math.min(w * 0.42, compact ? 84 : 118);
     const rxX = cx + Math.cos(rxRad) * rayLen;
     const rxY = cy + Math.sin(rxRad) * rayLen;
     ctx.strokeStyle = "#f97316";
@@ -1166,8 +1192,9 @@
     ctx.fillText(t("y_delay"), 0, 0);
     ctx.restore();
 
-    // Spearfish torpedo flat isotropic prediction (clamped cleanly inside plot)
+    // Spearfish torpedo flat isotropic prediction (clamped & separated from Mk 54 label near 60-65 m)
     const yTorp = yMap(torpMs);
+    const yDec = yMap(cep.dec01_mean_ms);
     ctx.strokeStyle = "#fb7185";
     ctx.lineWidth = 2;
     ctx.setLineDash([6, 4]);
@@ -1178,11 +1205,12 @@
     ctx.setLineDash([]);
     ctx.fillStyle = "#fb7185";
     ctx.textAlign = "left";
-    const torpLblY = Math.max(pad.t + 12, Math.min(pad.t + ch - 6, yTorp - 6));
+    const nearDec = Math.abs(yTorp - yDec) < 22;
+    const rawTorpY = nearDec ? yTorp + 14 : yTorp - 6;
+    const torpLblY = Math.max(pad.t + 12, Math.min(pad.t + ch - 6, rawTorpY));
     ctx.fillText(`${t("lbl_torp_pred")} (${state.torpDepthM} m): ${Math.round(torpMs)} ms`, pad.l + 6, torpLblY);
 
     // Dec 1 Mk 54 flat line + points
-    const yDec = yMap(cep.dec01_mean_ms);
     ctx.strokeStyle = "rgba(249,115,22,0.75)";
     ctx.lineWidth = 1.8;
     ctx.beginPath();
@@ -1287,7 +1315,7 @@
 
     const h2 = state.data.h2_scan;
     const pts = h2.series_30s;
-    const pad = { l: 44, r: 16, t: 18, b: 36 };
+    const pad = { l: 44, r: 24, t: 18, b: 36 };
     const cw = w - pad.l - pad.r;
     const ch = h - pad.t - pad.b;
     const xMin = 10.0;
@@ -1899,11 +1927,12 @@
       ctx.font = "bold 10px ui-monospace, monospace";
       const gLbl = `GMRT/GEBCO (${Math.round(can.gebco_shift_m)} m SE)`;
       const gW = ctx.measureText(gLbl).width;
-      ctx.fillStyle = "rgba(6, 15, 25, 0.80)";
-      ctx.fillRect(gx + 6, gy + 4, gW + 8, 15);
+      const pillX = Math.max(4, Math.min(w - gW - 12, gx + 6));
+      ctx.fillStyle = "rgba(6, 15, 25, 0.84)";
+      ctx.fillRect(pillX, gy + 4, gW + 8, 15);
       ctx.fillStyle = "#c4b5fd";
       ctx.textAlign = "left";
-      ctx.fillText(gLbl, gx + 10, gy + 15);
+      ctx.fillText(gLbl, pillX + 4, gy + 15);
     }
 
     // Wreck marker at (0,0) with non-overlapping pill positioned below-left
@@ -2365,6 +2394,12 @@
     el.style.display = "none";
   }
 
+  function hideAllTooltips() {
+    document.querySelectorAll(".canvas-tooltip").forEach((el) => {
+      el.style.display = "none";
+    });
+  }
+
   function bindCanvasPointer(canvas, onPoint, onLeave) {
     canvas.addEventListener("mousemove", onPoint);
     canvas.addEventListener("pointerdown", onPoint);
@@ -2732,14 +2767,19 @@
       }
     });
 
+    hideAllTooltips();
+    updateAudioButtons();
     if (state.data) {
       populateDynamicMetrics();
-      updateAudioButtons();
       renderRuleBars();
       renderMythsAndMatrix();
       redrawAllCanvases();
-    } else if (state.loadErrorDetail !== null) {
-      renderLoadError(state.loadErrorDetail);
+    } else {
+      document.getElementById("map-miss-badge").textContent =
+        state.lang === "en" ? "DR miss: 4.9 km" : "Error estima: 4.9 km";
+      if (state.loadErrorDetail !== null) {
+        renderLoadError(state.loadErrorDetail);
+      }
     }
   }
 
@@ -2792,12 +2832,14 @@
       state.shelTab = "ctrl";
       e.target.classList.add("active");
       document.getElementById("tab-sofar").classList.remove("active");
+      hideAllTooltips();
       drawShelExtra();
     });
     document.getElementById("tab-sofar").addEventListener("click", (e) => {
       state.shelTab = "sofar";
       e.target.classList.add("active");
       document.getElementById("tab-shel-ctrl").classList.remove("active");
+      hideAllTooltips();
       drawShelExtra();
     });
 
@@ -2883,7 +2925,10 @@
     let resizeTimer = null;
     window.addEventListener("resize", () => {
       clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(redrawAllCanvases, 90);
+      resizeTimer = setTimeout(() => {
+        hideAllTooltips();
+        redrawAllCanvases();
+      }, 90);
     });
   }
 

@@ -89,6 +89,19 @@ class TestWebExport(unittest.TestCase):
                 web_export.sonify_seismic_to_wav(np.ones(64), 40.0, out, speedup=5e5)
             with self.assertRaises(ValueError):
                 web_export.sonify_seismic_to_wav(np.ones(64), 40.0, out, speedup=40.0, target_fs=1)
+            # Regression tests for extreme overflow, huge target_fs, subnormals, and bool coercion
+            with self.assertRaises(ValueError):
+                web_export.sonify_seismic_to_wav(np.ones(64), 1e308, out, speedup=10.0)
+            with self.assertRaises(ValueError):
+                web_export.sonify_seismic_to_wav(np.ones(64), 40.0, out, fade_s=1e308)
+            with self.assertRaises(ValueError):
+                web_export.sonify_seismic_to_wav(np.ones(64), 40.0, out, target_fs=2**32)
+            with self.assertRaises(ValueError):
+                web_export.sonify_seismic_to_wav(np.array([1e-320, -1e-320] * 32), 40.0, out)
+            with self.assertRaises(ValueError):
+                web_export.sonify_seismic_to_wav(np.array([1e308, -1e308] * 32), 40.0, out)
+            with self.assertRaises(ValueError):
+                web_export.sonify_seismic_to_wav(np.ones(64), True, out)  # type: ignore[arg-type]
 
     def test_sanitize_json_enforces_strict_rfc8259_and_numpy_bool(self) -> None:
         raw = {
@@ -193,7 +206,7 @@ class TestWebExport(unittest.TestCase):
         sofar_df = pd.read_csv(
             Path(__file__).resolve().parent.parent / "results" / "sofar_profiles.csv"
         ).set_index("station")
-        for sta in ("HA10N", "II.SHEL", "HA04S", "IU.TRIS"):
+        for sta in data["seismic"]["sofar"]["curves"]:
             curve = data["seismic"]["sofar"]["curves"][sta]
             dists = np.array(curve["dist_km"], dtype=float)
             depths = np.array(
@@ -231,6 +244,13 @@ class TestWebExport(unittest.TestCase):
         assert m_hyp_en is not None
         en_hyp_count = len(re.findall(r"\n        \[", m_hyp_en.group(1)))
         self.assertEqual(en_hyp_count, len(data["hypotheses"]))
+
+        m_pos_en = re.search(r"const POS_EN = \{(.*?)\n  \};", js, flags=re.S)
+        self.assertIsNotNone(m_pos_en)
+        assert m_pos_en is not None
+        pos_en_keys = set(re.findall(r"^\s{4}([a-z0-9_]+):\s*\{", m_pos_en.group(1), flags=re.M))
+        for k in ("fix_gps_0328z", "fix_submiss_dr_1030z", "ctbto_nov23", "nielsen_hydro_trqa", "vergoz_joint", "dec01_calibration"):
+            self.assertIn(k, pos_en_keys)
 
         # Exact paired gain_scale per station + valid WAV files
         audio = data["seismic"]["audio"]
