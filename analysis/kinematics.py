@@ -76,6 +76,8 @@ def propagate_two_leg_dr(
     """Propagate the verbatim 2-leg course (080° -> 015° @ 5 kn) + slope current on WGS84."""
     if not (0.0 <= turn_after_hours <= total_hours):
         raise ValueError("turn_after_hours must lie within [0, total_hours]")
+    if n_steps <= 0 or total_hours < 0.0:
+        raise ValueError("n_steps must be positive and total_hours non-negative")
 
     dt_h = total_hours / n_steps
     lats = [start_lat]

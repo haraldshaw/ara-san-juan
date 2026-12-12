@@ -37,6 +37,32 @@ class SeismicDSPTests(unittest.TestCase):
         x = np.zeros(200)
         with self.assertRaises(ValueError):
             seismic.bandpass(x, fs=20.0, f_lo=2.0, f_hi=12.0)  # exceeds Nyquist 10 Hz
+        with self.assertRaises(ValueError):
+            seismic.bandpass(np.array([0.0, np.nan, 1.0]), fs=20.0, f_lo=2.0, f_hi=6.0)
+        with self.assertRaises(ValueError):
+            seismic.robust_snr_z(np.array([1.0, np.nan]), np.array([1.0, 2.0]))
+
+    def test_pairwise_coincidence_enforces_exact_lag_window(self):
+        """Regression test (Finding #6): spikes separated by <15s or >45s must NOT trigger."""
+        e = np.ones(400)
+        t = np.ones(400)
+        # Put EFI spike at s=100, TRQA spike at s=105 (lag = +5 s, outside [15, 45] s!)
+        e[100] = 8.0
+        t[105] = 8.0
+        j_bad, _, _, _ = seismic.pairwise_coincidence_score(e, t, origin_s=10, efi_win=(80, 115), lag_range_s=(15, 45))
+        self.assertAlmostEqual(j_bad, 1.0, places=6)
+
+        # Put TRQA spike at s=130 (lag = +30 s, strictly inside [15, 45] s) -> must trigger!
+        t[130] = 7.5
+        j_ok, se, st, lag = seismic.pairwise_coincidence_score(e, t, origin_s=10, efi_win=(80, 115), lag_range_s=(15, 45))
+        self.assertAlmostEqual(j_ok, 7.5, places=6)
+        self.assertEqual(lag, 30)
+
+    def test_format_utc_rounded_rounds_instead_of_truncating(self):
+        from obspy import UTCDateTime
+
+        self.assertEqual(seismic.format_utc_rounded(UTCDateTime("2017-11-15T14:58:42.694Z"), 2), "2017-11-15T14:58:42.69")
+        self.assertEqual(seismic.format_utc_rounded(UTCDateTime("2017-11-15T13:53:14.369Z"), 1), "2017-11-15T13:53:14.4")
 
 
 if __name__ == "__main__":

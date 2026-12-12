@@ -77,7 +77,10 @@ def load_ncei_geotiff(
 def fit_plane(x: np.ndarray, y: np.ndarray, z: np.ndarray) -> np.ndarray:
     """Fit z = a*x + b*y + c by ordinary least squares."""
     mask = np.isfinite(x) & np.isfinite(y) & np.isfinite(z)
-    A = np.column_stack([x[mask], y[mask], np.ones(int(np.sum(mask)))])
+    n_valid = int(np.sum(mask))
+    if n_valid < 3:
+        raise ValueError(f"fit_plane requires at least 3 finite points, got {n_valid}")
+    A = np.column_stack([x[mask], y[mask], np.ones(n_valid)])
     coef, _, _, _ = np.linalg.lstsq(A, z[mask], rcond=None)
     return coef
 
@@ -89,6 +92,12 @@ def multibeam_footprint_m(
     beam_across_deg: float = 1.0,
 ) -> tuple[float, float, float]:
     """Compute (along_track_m, across_track_m, area_m2) footprint of a hull-mounted MBES beam."""
+    if depth_m <= 0.0:
+        raise ValueError("depth_m must be positive")
+    if not (0.0 <= off_nadir_deg < 89.0):
+        raise ValueError("off_nadir_deg must be in [0, 89)")
+    if beam_along_deg <= 0.0 or beam_across_deg <= 0.0:
+        raise ValueError("beam widths must be positive")
     th = math.radians(off_nadir_deg)
     ba = math.radians(beam_along_deg)
     bc = math.radians(beam_across_deg)
@@ -171,19 +180,25 @@ def raycast_shadow_fraction(
 ) -> float:
     """Exact 2D-projected 3D straight-ray shadow fraction across canyon floor cells.
 
-    For every floor cell (z <= floor_threshold_m), march back along both ±across_unit
-    directions toward a sonar line flying at grazing angle `grazing_deg`. A cell is
-    geometrically shadowed from a side if the terrain intersects the straight line of
-    sight between the cell and the sensor. We average over both look directions.
+    Marches each ray in fixed metric steps (<= 0.5 * dx_m) along the exact straight
+    line of sight from target cell (x_t, y_t, z_t) toward the sensor without
+    angle-distorting range clamps. Averages blockage over both ±across_unit looks.
     """
+    if dx_m <= 0.0:
+        raise ValueError("dx_m must be positive")
+    if not (0.0 < grazing_deg < 90.0):
+        raise ValueError("grazing_deg must lie strictly in (0, 90)")
+    u_norm = math.hypot(across_unit[0], across_unit[1])
+    if u_norm <= 0.0:
+        raise ValueError("across_unit must have non-zero norm")
+    ux, uy = across_unit[0] / u_norm, across_unit[1] / u_norm
+
     ny, nx = z_grid.shape
-    ux, uy = across_unit
     tan_g = math.tan(math.radians(grazing_deg))
     floor_ys, floor_xs = np.where(np.isfinite(z_grid) & (z_grid <= floor_threshold_m))
     if len(floor_xs) == 0:
         return 0.0
 
-    # Fast bilinear sampler via RegularGridInterpolator
     interp = RegularGridInterpolator(
         (np.arange(ny, dtype=float), np.arange(nx, dtype=float)),
         z_grid,
@@ -191,37 +206,48 @@ def raycast_shadow_fraction(
         fill_value=np.nan,
     )
 
+    # Fixed metric march step (half DEM pixel) capped at grid diagonal so rays never distort angle
+    step_m = 0.5 * dx_m
+    max_grid_m = math.hypot(nx * dx_m, ny * dx_m)
+
     shadow_counts = 0
     total_rays = 0
     for sign in (-1.0, 1.0):
-        # Compute horizontal range from each target cell to sensor
         z_t = z_grid[floor_ys, floor_xs]
         if sensor_mode == "surface":
-            z_s = np.zeros_like(z_t)
-            horiz_range = np.minimum(np.maximum(z_s - z_t, 1.0) / tan_g, 5000.0)
+            # Exact grazing slope tan(g) all the way up to z = 0 (or grid boundary)
+            horiz_range = np.maximum(-z_t, 1.0) / tan_g
+            ray_slope = np.full_like(z_t, tan_g)
         elif sensor_mode == "plateau_towed":
             z_s = np.full_like(z_t, rim_elevation_m + altitude_m)
-            horiz_range = np.minimum(np.maximum(z_s - z_t, 15.0) / tan_g, 2500.0)
+            horiz_range = np.maximum(z_s - z_t, 15.0) / tan_g
+            ray_slope = np.maximum(z_s - z_t, 15.0) / horiz_range
         elif sensor_mode == "terrain_auv":
-            # AUV flies `altitude_m` above the local seabed at the sensor's (x_s, y_s) position
-            horiz_range = np.full_like(z_t, min(altitude_m / tan_g, 2500.0))
+            # AUV flies `altitude_m` above local seabed at sensor position (x_s, y_s)
+            horiz_range = np.full_like(z_t, min(altitude_m / tan_g, max_grid_m))
             sx = floor_xs + sign * ux * (horiz_range / dx_m)
             sy = floor_ys + sign * uy * (horiz_range / dx_m)
             z_bed_s = interp(np.column_stack([sy, sx]))
             z_s = np.where(np.isfinite(z_bed_s), z_bed_s + altitude_m, z_t + altitude_m)
+            ray_slope = (z_s - z_t) / horiz_range
         else:
             raise ValueError(f"Unknown sensor_mode: {sensor_mode}")
 
-        # Sample 30 intermediate steps along each ray (excluding endpoints 0 and 1)
-        fracs = np.linspace(0.05, 0.95, 30)
+        max_d = min(float(np.max(horiz_range)), max_grid_m)
+        dists = np.arange(step_m, max_d, step_m)
         blocked = np.zeros(len(floor_xs), dtype=bool)
-        for f in fracs:
-            dist_cells = (f * horiz_range) / dx_m
-            rx = floor_xs + sign * ux * dist_cells
-            ry = floor_ys + sign * uy * dist_cells
-            z_ray = z_t + f * (z_s - z_t)
+        for d in dists:
+            active = (~blocked) & (d < horiz_range - 0.5 * step_m)
+            if not np.any(active):
+                break
+            idx = np.where(active)[0]
+            dist_cells = d / dx_m
+            rx = floor_xs[idx] + sign * ux * dist_cells
+            ry = floor_ys[idx] + sign * uy * dist_cells
+            z_ray = z_t[idx] + d * ray_slope[idx]
             z_bed = interp(np.column_stack([ry, rx]))
-            blocked |= np.isfinite(z_bed) & (z_bed > z_ray + 0.5)
+            blocked[idx] = np.isfinite(z_bed) & (z_bed > z_ray + 0.5)
+
         shadow_counts += int(np.sum(blocked))
         total_rays += len(floor_xs)
 
@@ -363,7 +389,10 @@ def analyze_canyon_and_sonar(cache_dir: Path) -> dict:
             }
         )
 
-    atlantis_df = compute_atlantis_passes(cache_dir / "ncei_multibeam_wreck_geom.json")
+    atlantis_df = compute_atlantis_passes(
+        cache_dir / "ncei_multibeam_wreck_geom.json",
+        wreck_depth_m=abs(wreck_z_ncei),
+    )
 
     return {
         "coords_m": coords_m,

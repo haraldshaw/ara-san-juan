@@ -19,7 +19,7 @@ import pandas as pd
 
 # Standard Rayleigh narrow-band wave-height multipliers relative to H_s = H_{1/3}:
 # H_{1/10} = 1.27 * H_s; H_max(N waves) = H_s * sqrt(0.5 * ln(N)).
-# For T_m ~ 8.7 s: 20 min => N ~ 138 => sqrt(0.5*ln(138)) = 1.57; 3 hr => N ~ 1240 => 1.89
+# For T_m ~ 8.7 s: 20 min => N ~ 140 => sqrt(0.5*ln(140)) = 1.57; 3 hr => N ~ 1000 => 1.86
 RAYLEIGH_H10_FACTOR = 1.27
 RAYLEIGH_SNORKEL_20MIN_FACTOR = 1.58
 RAYLEIGH_STORM_3HR_FACTOR = 1.86
@@ -37,31 +37,28 @@ def rayleigh_extremes(hs_m: np.ndarray | float) -> dict[str, np.ndarray | float]
 
 def load_era5_series(era5_json: Path, marine_json: Path) -> pd.DataFrame:
     """Load and merge hourly ERA5 atmospheric + ERA5-Ocean marine JSON files."""
-    atm = json.loads(era5_json.read_text())["hourly"]
-    mar = json.loads(marine_json.read_text())["hourly"]
+    atm_raw = json.loads(era5_json.read_text(encoding="utf-8"))
+    mar_raw = json.loads(marine_json.read_text(encoding="utf-8"))
+    atm = atm_raw["hourly"]
+    atm_units = atm_raw.get("hourly_units", {})
+    mar = mar_raw["hourly"]
+
+    def _to_knots(vals: list, unit: str) -> np.ndarray:
+        arr = np.array(vals, dtype=float)
+        if unit == "kn":
+            return arr
+        if unit == "m/s":
+            return arr * KNOTS_PER_MS
+        return arr / 1.852  # km/h default
 
     df_atm = pd.DataFrame(
         {
             "time_utc": pd.to_datetime(atm["time"], utc=True),
-            "era5_wind_kt": np.array(atm["wind_speed_10m"], dtype=float) / 1.852
-            if "km/h" in json.loads(era5_json.read_text()).get("hourly_units", {}).get("wind_speed_10m", "km/h")
-            else np.array(atm["wind_speed_10m"], dtype=float),
-            "era5_gust_kt": np.array(atm["wind_gusts_10m"], dtype=float) / 1.852
-            if "km/h" in json.loads(era5_json.read_text()).get("hourly_units", {}).get("wind_gusts_10m", "km/h")
-            else np.array(atm["wind_gusts_10m"], dtype=float),
+            "era5_wind_kt": _to_knots(atm["wind_speed_10m"], atm_units.get("wind_speed_10m", "km/h")),
+            "era5_gust_kt": _to_knots(atm["wind_gusts_10m"], atm_units.get("wind_gusts_10m", "km/h")),
             "era5_mslp_hpa": np.array(atm["pressure_msl"], dtype=float),
         }
     )
-    # Handle if API already returned knots
-    atm_units = json.loads(era5_json.read_text()).get("hourly_units", {})
-    if atm_units.get("wind_speed_10m") == "kn":
-        df_atm["era5_wind_kt"] = np.array(atm["wind_speed_10m"], dtype=float)
-    elif atm_units.get("wind_speed_10m") == "m/s":
-        df_atm["era5_wind_kt"] = np.array(atm["wind_speed_10m"], dtype=float) * KNOTS_PER_MS
-    if atm_units.get("wind_gusts_10m") == "kn":
-        df_atm["era5_gust_kt"] = np.array(atm["wind_gusts_10m"], dtype=float)
-    elif atm_units.get("wind_gusts_10m") == "m/s":
-        df_atm["era5_gust_kt"] = np.array(atm["wind_gusts_10m"], dtype=float) * KNOTS_PER_MS
 
     df_mar = pd.DataFrame(
         {

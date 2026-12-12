@@ -1,4 +1,4 @@
-"""Serial public dataset fetcher with local caching and SHA-256 verification.
+"""Serial public dataset fetcher with local caching, payload validation, and SHA-256 provenance.
 
 Downloads only open scientific datasets required to reproduce every table and
 figure in this repository from scratch:
@@ -42,38 +42,82 @@ session.mount(
     ),
 )
 
+# APIs that embed dynamic timestamps/UUIDs in headers on every download (parsed data identical)
+DYNAMIC_HEADER_SUFFIXES = (".xml", ".nc")
+DYNAMIC_HEADER_PREFIXES = ("seismic/usgs_", "bathymetry/openmeteo_")
+
 
 def sha256_file(path: Path) -> str:
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def fetch_url(rel_path: str, url: str, params: dict | None = None, timeout: int = 90) -> Path:
-    """Download a public file serially into CACHE/rel_path if missing."""
-    out = CACHE / rel_path
+def validate_payload(rel_path: str, path: Path, required_json_keys: tuple[str, ...] = ()) -> None:
+    """Reject empty files, ArcGIS/API HTTP-200 error JSON payloads, and truncated XML/TIFFs."""
+    if not path.is_file() or path.stat().st_size == 0:
+        raise ValueError(f"Empty download for {rel_path}")
+    if rel_path.endswith(".json"):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and "error" in data:
+            raise ValueError(f"API error payload in {rel_path}: {data['error']}")
+        if isinstance(data, dict):
+            for key in required_json_keys:
+                if key not in data:
+                    raise ValueError(f"Missing required key {key!r} in {rel_path}")
+            if "features" in required_json_keys and not data.get("features"):
+                raise ValueError(f"Empty features list in {rel_path}")
+    elif rel_path.endswith(".xml"):
+        head = path.read_bytes()[:256]
+        if b"<FDSNStationXML" not in head and b"<?xml" not in head:
+            raise ValueError(f"Invalid StationXML header in {rel_path}")
+    elif rel_path.endswith(".tif"):
+        magic = path.read_bytes()[:4]
+        if magic not in (b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+"):
+            raise ValueError(f"Invalid GeoTIFF magic bytes in {rel_path}: {magic!r}")
+
+
+def fetch_url(
+    rel_path: str,
+    url: str,
+    params: dict | None = None,
+    timeout: int = 90,
+    required_json_keys: tuple[str, ...] = (),
+    cache_root: Path | None = None,
+) -> Path:
+    """Download a public file serially into cache_root/rel_path with validation and atomic rename."""
+    root = (cache_root or CACHE).resolve()
+    out = root / rel_path
     out.parent.mkdir(parents=True, exist_ok=True)
     if not out.is_file() or out.stat().st_size == 0:
         tmp = out.with_suffix(out.suffix + ".part")
-        time.sleep(0.3)
+        time.sleep(0.25)
         print(f"Fetching {rel_path} ...", flush=True)
-        with session.get(url, params=params, stream=True, timeout=(30, timeout)) as r:
-            r.raise_for_status()
-            with tmp.open("wb") as f:
-                for chunk in r.iter_content(1 << 20):
-                    if chunk:
-                        f.write(chunk)
-        if tmp.stat().st_size == 0:
+        try:
+            with session.get(url, params=params, stream=True, timeout=(30, timeout)) as r:
+                r.raise_for_status()
+                with tmp.open("wb") as f:
+                    for chunk in r.iter_content(1 << 20):
+                        if chunk:
+                            f.write(chunk)
+            validate_payload(rel_path, tmp, required_json_keys=required_json_keys)
+            tmp.rename(out)
+        except Exception:
             tmp.unlink(missing_ok=True)
-            raise ValueError(f"Empty download for {rel_path}")
-        tmp.rename(out)
+            raise
+    else:
+        validate_payload(rel_path, out, required_json_keys=required_json_keys)
     return out
 
 
-def fetch_gmrt_profile(rel_path: str, stations: dict[str, dict]) -> Path:
-    """Fetch chunked WGS84 geodesic bathymetry profiles from GMRT ProfileServer."""
-    out = CACHE / rel_path
+def fetch_gmrt_profile(
+    rel_path: str, stations: dict[str, dict], cache_root: Path | None = None
+) -> Path:
+    """Fetch chunked WGS84 geodesic bathymetry profiles from GMRT ProfileServer atomically."""
+    root = (cache_root or CACHE).resolve()
+    out = root / rel_path
     out.parent.mkdir(parents=True, exist_ok=True)
     if out.is_file() and out.stat().st_size > 100:
+        validate_payload(rel_path, out)
         return out
 
     result = {}
@@ -100,13 +144,15 @@ def fetch_gmrt_profile(rel_path: str, stations: dict[str, dict]) -> Path:
             )
             r.raise_for_status()
             seg = r.json()
-            seg_len = seg[-1][3] if seg else 0.0
+            if not isinstance(seg, list) or not seg:
+                raise ValueError(f"Empty GMRT profile segment for {code} chunk {ci}")
+            seg_len = seg[-1][3]
             for row in seg[(0 if ci == 0 else 1) :]:
                 pts.append([row[0], row[1], row[2], cum_m + row[3]])
             cum_m += seg_len
 
         result[code] = {
-            "station": st["name"],
+            "name": st["name"],
             "lat": st["lat"],
             "lon": st["lon"],
             "geodesic_km": dist_km,
@@ -116,15 +162,48 @@ def fetch_gmrt_profile(rel_path: str, stations: dict[str, dict]) -> Path:
         }
         time.sleep(0.2)
 
-    out.write_text(json.dumps(result if len(result) > 1 else next(iter(result.values()))))
+    tmp = out.with_suffix(out.suffix + ".part")
+    payload = result if len(result) > 1 else next(iter(result.values()))
+    tmp.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+    validate_payload(rel_path, tmp)
+    tmp.rename(out)
     return out
 
 
-# Canonical public source registry used by analysis/run.py
+def verify_manifest(manifest_path: Path, cache_root: Path | None = None) -> dict[str, list[str]]:
+    """Verify cached files against results/sources.sha256, flagging deterministic mismatches."""
+    root = (cache_root or CACHE).resolve()
+    ok, dynamic_changed, mismatches, missing = [], [], [], []
+    for line in manifest_path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        parts = line.split()
+        expected_sha, _, rel_display = parts[0], int(parts[1]), parts[2]
+        rel = rel_display.removeprefix("cache/")
+        fpath = root / rel
+        if not fpath.is_file():
+            missing.append(rel)
+            continue
+        actual_sha = sha256_file(fpath)
+        if actual_sha == expected_sha:
+            ok.append(rel)
+        elif rel.endswith(DYNAMIC_HEADER_SUFFIXES) or rel.startswith(DYNAMIC_HEADER_PREFIXES):
+            dynamic_changed.append(rel)
+        else:
+            mismatches.append(rel)
+    return {
+        "exact_match": ok,
+        "dynamic_header_changed": dynamic_changed,
+        "deterministic_mismatch": mismatches,
+        "missing": missing,
+    }
+
+
 BASIN_STATIONS_MAIN = {
-    "HA10N": {"name": "CTBTO HA10N (Ascension N)", "lat": -7.846, "lon": -14.480},
-    "HA10S": {"name": "CTBTO HA10S (Ascension S)", "lat": -8.941, "lon": -14.648},
-    "HA04S": {"name": "CTBTO HA04S (Crozet S)", "lat": -46.430, "lon": 51.850},
+    "HA10N": {"name": "CTBTO HA10N (Ascension Island North)", "lat": -7.846, "lon": -14.480},
+    "HA10S": {"name": "CTBTO HA10S (Ascension Island South)", "lat": -8.941, "lon": -14.648},
+    "HA04S": {"name": "CTBTO HA04S (Crozet Islands South)", "lat": -46.430, "lon": 51.850},
     "IU_TRIS": {"name": "IU.TRIS (Tristan da Cunha)", "lat": -37.0681, "lon": -12.3152},
     "II_EFI": {"name": "II.EFI (East Falkland / Malvinas)", "lat": -51.6753, "lon": -58.0637},
     "IU_TRQA": {"name": "IU.TRQA (Tornquist, Argentina)", "lat": -38.0568, "lon": -61.9787},
@@ -140,8 +219,9 @@ FDSN_STA = "https://service.earthscope.org/fdsnws/station/1/query"
 USGS_EQ = "https://earthquake.usgs.gov/fdsnws/event/1/query"
 
 
-def prepare_all() -> list[Path]:
-    """Download/verify all public source datasets and return ordered paths for SHA-256 manifest."""
+def prepare_all(cache_root: Path | None = None) -> list[Path]:
+    """Download/validate all 54 public source datasets and return ordered paths."""
+    root = (cache_root or CACHE).resolve()
     files: list[Path] = []
 
     # 1. Bathymetry: GMRT grids + NOAA NCEI EM122 Float32 mosaic + tracklines
@@ -151,6 +231,7 @@ def prepare_all() -> list[Path]:
             "bathymetry/gmrt_canyon_topo.nc",
             gmrt_grid,
             {"west": -60.05, "east": -59.50, "south": -46.20, "north": -45.75, "resolution": "max", "format": "netcdf", "layer": "topo"},
+            cache_root=root,
         )
     )
     files.append(
@@ -158,6 +239,7 @@ def prepare_all() -> list[Path]:
             "bathymetry/gmrt_canyon_mask.nc",
             gmrt_grid,
             {"west": -60.05, "east": -59.50, "south": -46.20, "north": -45.75, "resolution": "max", "format": "netcdf", "layer": "topo-mask"},
+            cache_root=root,
         )
     )
     files.append(
@@ -165,6 +247,7 @@ def prepare_all() -> list[Path]:
             "bathymetry/gmrt_regional_topo.nc",
             gmrt_grid,
             {"west": -61.5, "east": -58.5, "south": -47.2, "north": -45.0, "resolution": "default", "format": "netcdf", "layer": "topo"},
+            cache_root=root,
         )
     )
     files.append(
@@ -182,6 +265,7 @@ def prepare_all() -> list[Path]:
                 "interpolation": "RSP_NearestNeighbor",
                 "f": "image",
             },
+            cache_root=root,
         )
     )
     files.append(
@@ -194,14 +278,16 @@ def prepare_all() -> list[Path]:
                 "inSR": 4326,
                 "outSR": 4326,
                 "spatialRel": "esriSpatialRelIntersects",
-                "outFields": "SURVEY_ID,PLATFORM,START_DATE,END_DATE,INSTRUMENT",
+                "outFields": "SURVEY_ID,PLATFORM,SURVEY_YEAR,INSTRUMENT,START_TIME,END_TIME,FILE_COUNT,DOWNLOAD_URL",
                 "returnGeometry": "true",
                 "f": "json",
             },
+            required_json_keys=("features",),
+            cache_root=root,
         )
     )
-    files.append(fetch_gmrt_profile("bathymetry/gmrt_basin_geodesic_profiles.json", BASIN_STATIONS_MAIN))
-    files.append(fetch_gmrt_profile("bathymetry/gmrt_profile_ii_shel.json", BASIN_STATION_SHEL))
+    files.append(fetch_gmrt_profile("bathymetry/gmrt_basin_geodesic_profiles.json", BASIN_STATIONS_MAIN, cache_root=root))
+    files.append(fetch_gmrt_profile("bathymetry/gmrt_profile_ii_shel.json", BASIN_STATION_SHEL, cache_root=root))
 
     # 2. Weather & Ocean Waves (ERA5 + ERA5-Ocean + CSIRO CAWCR WW3)
     for tag, lat, lon in [("mid", -46.3, -59.9), ("lastpos", -46.733333, -60.133333)]:
@@ -218,6 +304,8 @@ def prepare_all() -> list[Path]:
                     "wind_speed_unit": "kn",
                     "timezone": "UTC",
                 },
+                required_json_keys=("hourly",),
+                cache_root=root,
             )
         )
         files.append(
@@ -233,6 +321,8 @@ def prepare_all() -> list[Path]:
                     "models": "era5_ocean",
                     "timezone": "UTC",
                 },
+                required_json_keys=("hourly",),
+                cache_root=root,
             )
         )
     files.append(
@@ -249,6 +339,7 @@ def prepare_all() -> list[Path]:
                 "time_end": "2017-11-16T23:00:00Z",
                 "accept": "netcdf4",
             },
+            cache_root=root,
         )
     )
 
@@ -258,6 +349,8 @@ def prepare_all() -> list[Path]:
             "seismic/usgs_20171115_m30.json",
             USGS_EQ,
             {"format": "geojson", "starttime": "2017-11-15T09:00:00", "endtime": "2017-11-15T16:30:00", "minmagnitude": 3.0},
+            required_json_keys=("features",),
+            cache_root=root,
         )
     )
     files.append(
@@ -265,6 +358,8 @@ def prepare_all() -> list[Path]:
             "seismic/usgs_20171114_control.json",
             USGS_EQ,
             {"format": "geojson", "starttime": "2017-11-14T12:00:00", "endtime": "2017-11-14T16:30:00", "minmagnitude": 3.5},
+            required_json_keys=("features",),
+            cache_root=root,
         )
     )
     files.append(
@@ -272,6 +367,8 @@ def prepare_all() -> list[Path]:
             "seismic/usgs_20171201_calday.json",
             USGS_EQ,
             {"format": "geojson", "starttime": "2017-12-01T00:00:00", "endtime": "2017-12-01T23:59:59", "minmagnitude": 3.5},
+            required_json_keys=("features",),
+            cache_root=root,
         )
     )
 
@@ -295,6 +392,7 @@ def prepare_all() -> list[Path]:
                 f"seismic/resp_{net}_{sta}_{loc}_{cha_tag}.xml",
                 FDSN_STA,
                 {"net": net, "sta": sta, "loc": loc, "cha": cha, "start": "2017-11-14T00:00:00", "end": "2017-12-02T23:59:59", "level": "response"},
+                cache_root=root,
             )
         )
         files.append(
@@ -302,6 +400,7 @@ def prepare_all() -> list[Path]:
                 f"seismic/nov15_{net}_{sta}_{loc}_{cha_tag}.mseed",
                 FDSN_DATA,
                 {"net": net, "sta": sta, "loc": loc, "cha": cha, "start": "2017-11-15T10:00:00", "end": "2017-11-15T15:40:00", "nodata": "404"},
+                cache_root=root,
             )
         )
         files.append(
@@ -309,10 +408,11 @@ def prepare_all() -> list[Path]:
                 f"seismic/nov14_{net}_{sta}_{loc}_{cha_tag}.mseed",
                 FDSN_DATA,
                 {"net": net, "sta": sta, "loc": loc, "cha": cha, "start": "2017-11-14T13:30:00", "end": "2017-11-14T15:40:00", "nodata": "404"},
+                cache_root=root,
             )
         )
 
-    # Dec 1 calibration windows (compact windows around 20:04:30Z detonation & 21:11:31Z SHEL T-phase)
+    # Dec 1 calibration windows
     dec01_specs = [
         ("IU", "TRQA", "10", "BHZ,BH1,BH2", "2017-12-01T19:50:00", "2017-12-01T20:25:00", "dec01_IU_TRQA_10_BHZ_BH1_BH2.mseed"),
         ("II", "EFI", "00", "BHZ,BH1,BH2", "2017-12-01T19:50:00", "2017-12-01T20:25:00", "dec01_II_EFI_00_BHZ_BH1_BH2.mseed"),
@@ -324,10 +424,11 @@ def prepare_all() -> list[Path]:
                 f"seismic/{fname}",
                 FDSN_DATA,
                 {"net": net, "sta": sta, "loc": loc, "cha": cha, "start": t1, "end": t2, "nodata": "404"},
+                cache_root=root,
             )
         )
 
-    # II.SHEL 8-day multi-day negative control windows (around 14:58:42Z ± 15 min)
+    # II.SHEL 8-day multi-day negative control windows
     for ymd in ("20171108", "20171112", "20171113", "20171116", "20171117", "20171122"):
         iso = f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:8]}"
         files.append(
@@ -335,6 +436,7 @@ def prepare_all() -> list[Path]:
                 f"seismic/ctrl_{ymd}_II_SHEL_10_BHZ.mseed",
                 FDSN_DATA,
                 {"net": "II", "sta": "SHEL", "loc": "10", "cha": "BHZ", "start": f"{iso}T14:43:00", "end": f"{iso}T15:13:00", "nodata": "404"},
+                cache_root=root,
             )
         )
 

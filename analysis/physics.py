@@ -50,6 +50,8 @@ def doublet_delay_ms(
                 = dt_ms + (R / c) * cos(theta - bow_heading_deg).
     - Because c is in m/s and R in m, R / (c / 1000) gives ms directly.
     """
+    if c_m_s <= 0.0:
+        raise ValueError("Sound speed c_m_s must be positive")
     c_m_ms = c_m_s / 1000.0
     return dt_ms + (sep_m / c_m_ms) * np.cos(np.deg2rad(theta_deg - bow_heading_deg))
 
@@ -175,7 +177,12 @@ def solve_willis_depth_m(
     """Invert Willis-Cole equation for detonation depth d (m) given W (kg TNT) and T_b (s)."""
     if charge_tnt_kg <= 0.0 or period_s <= 0.0:
         raise ValueError("charge_tnt_kg and period_s must be positive")
-    return float(((k_willis * (charge_tnt_kg ** (1.0 / 3.0))) / period_s) ** (6.0 / 5.0) - 10.1)
+    depth = float(((k_willis * (charge_tnt_kg ** (1.0 / 3.0))) / period_s) ** (6.0 / 5.0) - 10.1)
+    if depth < 0.0:
+        raise ValueError(
+            f"Observed period {period_s:.3f} s exceeds maximum surface bubble period for {charge_tnt_kg:.1f} kg TNT"
+        )
+    return depth
 
 
 def willis_validation_and_torpedo_scenarios() -> dict:
@@ -219,6 +226,8 @@ def willis_validation_and_torpedo_scenarios() -> dict:
 
 
 def hydrostatic_pressure_pa(depth_m: float) -> float:
+    if depth_m < 0.0:
+        raise ValueError("depth_m must be non-negative")
     return ATM_PRESSURE_PA + SEAWATER_DENSITY_KG_M3 * GRAVITY_M_S2 * depth_m
 
 
@@ -265,6 +274,8 @@ def debris_settling_dispersion(
     v_light_m_s: float = 1.5,
 ) -> pd.DataFrame:
     """Estimate differential horizontal drift between heavy hull & detached light fragments."""
+    if v_heavy_m_s <= 0.0 or v_light_m_s <= 0.0 or seabed_depth_m <= 0.0 or current_m_s < 0.0:
+        raise ValueError("Velocities and seabed_depth_m must be positive; current_m_s non-negative")
     rows = []
     for breakup_depth in (40.0, 100.0, 200.0, 388.0, 550.0, 650.0, 750.0, 850.0):
         fall_h = max(0.0, seabed_depth_m - breakup_depth)

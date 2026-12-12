@@ -62,6 +62,16 @@ class PhysicsTests(unittest.TestCase):
         self.assertGreater(df.set_index("breakup_depth_m").loc[40.0, "differential_spread_m"], 150.0)
         self.assertLess(df.set_index("breakup_depth_m").loc[750.0, "differential_spread_m"], 50.0)
 
+    def test_domain_guards_reject_unphysical_inputs(self):
+        with self.assertRaises(ValueError):
+            physics.solve_willis_depth_m(100.0, 10.0)  # unphysical negative depth
+        with self.assertRaises(ValueError):
+            physics.hydrostatic_pressure_pa(-500.0)
+        with self.assertRaises(ValueError):
+            physics.doublet_delay_ms(60.0, 330.0, 35.0, 0.0, c_m_s=0.0)
+        with self.assertRaises(ValueError):
+            physics.debris_settling_dispersion(v_heavy_m_s=0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

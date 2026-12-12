@@ -2,18 +2,20 @@
 
 Directly verifies from raw cached waveforms:
 1. II.SHEL (St. Helena, 5,987.8 km) confirmed long-range oceanic SOFAR T-phase on
-   both 60 m borehole (00) and 5.8 m posthole (10), 8-day negative control, and
-   same-scale comparison against the Dec 1 Mk 54 calibration explosion.
+   both 60 m borehole (00) and 5.8 m posthole (10), apples-to-apples 8-day + Dec 1
+   negative control, and calibrated 3C 2.5-6.5 Hz comparison against Dec 1 Mk 54.
 2. IU.TRQA (895.4 km) and II.EFI (648.9 km, 80 m borehole & 3.2 m posthole)
    narrowband 3.5-5.0 Hz calibrated displacement Pn/Pg body waves for Nov 15 & Dec 1.
-3. Joint regional coincidence scan (II.EFI.00 + IU.TRQA.10, 10:00-13:55 UTC) +
-   II.SHEL.00 borehole pre-event scan testing Hypothesis H2 (prior explosion/torpedo).
+3. Pairwise-lag-constrained joint regional coincidence scan (II.EFI.00 + IU.TRQA.10,
+   10:00-13:55 UTC, exact lag t_TRQA - t_EFI in [15, 45] s) calibrated directly against
+   the Dec 1 Mk 54 blast under the identical scan metric.
 4. Negative-control false-positive demonstration on II.SUR (daily 15:09 UTC mine blast).
 """
 
 from __future__ import annotations
 
 import json
+import math
 import warnings
 from pathlib import Path
 
@@ -24,16 +26,20 @@ from obspy.taup import TauPyModel
 from pyproj import Geod
 from scipy.signal import butter, sosfiltfilt, welch
 
-from .constants import DEC01_LAT, DEC01_LON, WRECK_LAT, WRECK_LON
-
-warnings.filterwarnings("ignore")
+from .constants import (
+    DEC01_LAT,
+    DEC01_LON,
+    DEC01_ORIGIN_ISO_VERGOZ,
+    EVENT_ORIGIN_ISO_VERGOZ,
+    WRECK_LAT,
+    WRECK_LON,
+)
 
 GEOD = Geod(ellps="WGS84")
 TAUP = TauPyModel(model="iasp91")
 
-T0_NOV15 = UTCDateTime("2017-11-15T13:51:05.0Z")
-T0_NOV15_REF = UTCDateTime("2017-11-15T13:51:13.0Z")
-T0_DEC01 = UTCDateTime("2017-12-01T20:04:30.0Z")
+T0_NOV15 = UTCDateTime(EVENT_ORIGIN_ISO_VERGOZ)  # 2017-11-15T13:51:05Z (Vergoz et al. 2021)
+T0_DEC01 = UTCDateTime(DEC01_ORIGIN_ISO_VERGOZ)  # 2017-12-01T20:04:30Z (Vergoz et al. 2021)
 
 STATION_COORDS = {
     "II.SHEL": (-15.9594, -5.7455, "Isla Santa Elena"),
@@ -47,36 +53,60 @@ STATION_COORDS = {
 }
 
 
+def format_utc_rounded(t: UTCDateTime, decimals: int = 1) -> str:
+    """Format UTCDateTime rounded cleanly (never truncated) to `decimals` fractional digits."""
+    scale = 10**decimals
+    rounded = UTCDateTime(round(float(t) * scale) / scale)
+    frac = int(round((float(rounded) % 1.0) * scale)) % scale
+    base = rounded.strftime("%Y-%m-%dT%H:%M:%S")
+    return f"{base}.{frac:0{decimals}d}" if decimals > 0 else base
+
+
 def bandpass(x: np.ndarray, fs: float, f_lo: float, f_hi: float, order: int = 4) -> np.ndarray:
-    """Zero-phase Butterworth bandpass filter."""
+    """Zero-phase Butterworth bandpass filter with finite-input validation."""
+    arr = np.asarray(x, dtype=np.float64)
+    if arr.size == 0 or not np.all(np.isfinite(arr)):
+        raise ValueError("Input signal must be non-empty and finite")
+    if fs <= 0.0:
+        raise ValueError("Sampling rate fs must be positive")
     nyq = 0.5 * fs
     if not (0.0 < f_lo < f_hi < nyq):
         raise ValueError(f"Invalid passband [{f_lo}, {f_hi}] for fs={fs}")
     sos = butter(order, [f_lo / nyq, f_hi / nyq], btype="bandpass", output="sos")
-    arr = np.asarray(x, dtype=np.float64)
     arr = arr - np.mean(arr)
     return sosfiltfilt(sos, arr)
 
 
 def rms_envelope(x: np.ndarray, fs: float, win_s: float = 2.0) -> np.ndarray:
     """Sliding RMS envelope over window `win_s` seconds."""
+    arr = np.asarray(x, dtype=np.float64)
+    if arr.size == 0 or not np.all(np.isfinite(arr)):
+        raise ValueError("Input signal must be non-empty and finite")
+    if fs <= 0.0 or win_s <= 0.0:
+        raise ValueError("fs and win_s must be positive")
     w = max(5, int(round(win_s * fs)))
-    if len(x) <= w:
+    if len(arr) <= w:
         raise ValueError("Signal shorter than RMS window")
-    cs = np.cumsum(np.insert(np.asarray(x, dtype=np.float64) ** 2, 0, 0.0))
+    cs = np.cumsum(np.insert(arr**2, 0, 0.0))
     return np.sqrt(np.maximum(0.0, (cs[w:] - cs[:-w]) / w))
 
 
 def robust_snr_z(signal_env: np.ndarray, bg_env: np.ndarray) -> tuple[float, float, float]:
-    """Return (peak_snr_over_median, mad_z_score, bg_median)."""
-    med = float(np.median(bg_env))
-    mad = float(np.median(np.abs(bg_env - med)))
+    """Return (peak_snr_over_median, mad_z_score, bg_median) with finite-input guards."""
+    sig = np.asarray(signal_env, dtype=np.float64)
+    bg = np.asarray(bg_env, dtype=np.float64)
+    if sig.size == 0 or bg.size == 0 or not (np.all(np.isfinite(sig)) and np.all(np.isfinite(bg))):
+        raise ValueError("Signal and background envelopes must be non-empty and finite")
+    med = float(np.median(bg))
+    mad = float(np.median(np.abs(bg - med)))
     sigma = max(1e-12, 1.4826 * mad)
-    peak = float(np.max(signal_env))
+    peak = float(np.max(sig))
     return peak / max(med, 1e-12), (peak - med) / sigma, med
 
 
-def _station_geom(sta_code: str, src_lat: float = WRECK_LAT, src_lon: float = WRECK_LON) -> tuple[float, float, float]:
+def _station_geom(
+    sta_code: str, src_lat: float = WRECK_LAT, src_lon: float = WRECK_LON
+) -> tuple[float, float, float]:
     lat, lon, _ = STATION_COORDS[sta_code]
     az, baz, dist_m = GEOD.inv(src_lon, src_lat, lon, lat)
     return dist_m / 1000.0, az % 360.0, baz % 360.0
@@ -91,19 +121,21 @@ def _load_calibrated_zrt(
     output: str = "VEL",
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, float, UTCDateTime]:
     """Read MiniSEED + StationXML, deconvolve response to VEL (m/s) or DISP (m), rotate ZRT."""
-    st = read(str(mseed_path))
-    st.merge(method=1, fill_value="interpolate")
-    inv = read_inventory(str(resp_path))
-    sub = st.copy().trim(t_start, t_end)
-    sub.detrend("demean")
-    sub.detrend("linear")
-    sub.taper(0.02)
-    fs = float(sub[0].stats.sampling_rate)
-    sub.remove_response(
-        inventory=inv, pre_filt=(0.4, 0.8, 0.42 * fs, 0.48 * fs), output=output
-    )
-    sub.rotate("->ZNE", inventory=inv)
-    sub.rotate("NE->RT", back_azimuth=baz_deg)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        st = read(str(mseed_path))
+        st.merge(method=1, fill_value="interpolate")
+        inv = read_inventory(str(resp_path))
+        sub = st.copy().trim(t_start, t_end)
+        sub.detrend("demean")
+        sub.detrend("linear")
+        sub.taper(0.02)
+        fs = float(sub[0].stats.sampling_rate)
+        sub.remove_response(
+            inventory=inv, pre_filt=(0.4, 0.8, 0.42 * fs, 0.48 * fs), output=output
+        )
+        sub.rotate("->ZNE", inventory=inv)
+        sub.rotate("NE->RT", back_azimuth=baz_deg)
 
     tr_z = sub.select(channel="*Z")[0]
     tr_r = sub.select(channel="*R")[0]
@@ -112,8 +144,24 @@ def _load_calibrated_zrt(
     return tr_z.data[:n], tr_r.data[:n], tr_t.data[:n], fs, tr_z.stats.starttime
 
 
+def _shel_1c_control_snr(mseed_path: Path, tc: UTCDateTime) -> tuple[float, float]:
+    """Unified apples-to-apples 1C BHZ (2.0-9.0 Hz, 2s RMS, ±90s vs [-390,-90]s) SNR estimator."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        st_c = read(str(mseed_path)).select(channel="BHZ")
+        st_c.merge(method=1, fill_value="interpolate")
+    tr_c = st_c[0].copy().trim(tc - 420, tc + 300)
+    fsc = float(tr_c.stats.sampling_rate)
+    env_c = rms_envelope(bandpass(tr_c.data, fsc, 2.0, 9.0), fsc, 2.0)
+    t_ec = np.arange(len(env_c)) / fsc + 1.0 + (tr_c.stats.starttime - tc)
+    snr, z, _ = robust_snr_z(
+        env_c[np.abs(t_ec) <= 90], env_c[(t_ec >= -390) & (t_ec <= -90)]
+    )
+    return snr, z
+
+
 def analyze_shel_tphase(cache_dir: Path) -> dict:
-    """Verify II.SHEL (St. Helena) T-phase on both sensors, 8-day controls, and Dec 1 blast."""
+    """Verify II.SHEL (St. Helena) T-phase on both sensors, 8-day + Dec 1 controls, and 3C ratio."""
     dist_km, az_deg, baz_deg = _station_geom("II.SHEL")
     t_center = UTCDateTime("2017-11-15T14:58:42.6Z")
 
@@ -135,26 +183,25 @@ def analyze_shel_tphase(cache_dir: Path) -> dict:
     t_env10 = t_ax10[int(fs10) : int(fs10) + len(env_z10)]
     bg_mask = (t_env10 >= -360) & (t_env10 <= -30)
     sig_mask = np.abs(t_env10) <= 60
-    snr_z10, z_mad10, bg_med10 = robust_snr_z(env_z10[sig_mask], env_z10[bg_mask])
+    snr_z10, z_mad10, _ = robust_snr_z(env_z10[sig_mask], env_z10[bg_mask])
     ipk = np.where(sig_mask)[0][int(np.argmax(env_z10[sig_mask]))]
     peak_utc = t_center + float(t_env10[ipk])
-    dt_from_ref = float(peak_utc - T0_NOV15_REF)
-    v_app = dist_km / dt_from_ref
+    # Apparent SOFAR speed referenced consistently to Vergoz et al. (2021) origin 13:51:05Z
+    dt_from_vergoz = float(peak_utc - T0_NOV15)
+    v_app = dist_km / dt_from_vergoz
 
-    # 3C 2.5-6.5 Hz 5s RMS for direct comparison with Dec 1 & borehole
-    z10_b = bandpass(z10 * 1e9, fs10, 2.5, 6.5)
-    r10_b = bandpass(r10 * 1e9, fs10, 2.5, 6.5)
-    t10_b = bandpass(t10 * 1e9, fs10, 2.5, 6.5)
+    # Calibrated 3C 2.5-6.5 Hz 5s RMS for direct Nov 15 vs Dec 1 & borehole comparison
     e3c_10 = np.sqrt(
-        rms_envelope(z10_b, fs10, 5.0) ** 2
-        + rms_envelope(r10_b, fs10, 5.0) ** 2
-        + rms_envelope(t10_b, fs10, 5.0) ** 2
+        rms_envelope(bandpass(z10 * 1e9, fs10, 2.5, 6.5), fs10, 5.0) ** 2
+        + rms_envelope(bandpass(r10 * 1e9, fs10, 2.5, 6.5), fs10, 5.0) ** 2
+        + rms_envelope(bandpass(t10 * 1e9, fs10, 2.5, 6.5), fs10, 5.0) ** 2
     )
     t_e5_10 = t_ax10[int(2.5 * fs10) : int(2.5 * fs10) + len(e3c_10)]
-    snr_3c_10, _, _ = robust_snr_z(
+    snr_3c_10, _, bg_3c_10 = robust_snr_z(
         e3c_10[np.abs(t_e5_10) <= 60], e3c_10[(t_e5_10 >= -360) & (t_e5_10 <= -30)]
     )
     rms_3c_nov15_10 = float(np.max(e3c_10[np.abs(t_e5_10) <= 60]))
+    net_3c_nov15_10 = float(np.sqrt(max(0.0, rms_3c_nov15_10**2 - bg_3c_10**2)))
 
     # Co-located 60 m borehole (00, 20 Hz)
     z00, r00, t00, fs00, t0_00 = _load_calibrated_zrt(
@@ -177,7 +224,7 @@ def analyze_shel_tphase(cache_dir: Path) -> dict:
     )
     rms_3c_nov15_00 = float(np.max(e3c_00[np.abs(t_e5_00) <= 60]))
 
-    # Spectral SNR (Welch PSD of 28s signal window vs 120s pre-arrival noise)
+    # Spectral SNR (Welch PSD of 28s signal window vs 140s pre-arrival noise)
     m_sig = (t_ax10 >= -10) & (t_ax10 <= 18)
     m_bg = (t_ax10 >= -180) & (t_ax10 <= -40)
     f_psd, p_sig_z = welch(z10[m_sig] * 1e9, fs=fs10, nperseg=int(8 * fs10))
@@ -186,9 +233,10 @@ def analyze_shel_tphase(cache_dir: Path) -> dict:
     _, p_bg_r = welch(r10[m_bg] * 1e9, fs=fs10, nperseg=int(8 * fs10))
     _, p_sig_t = welch(t10[m_sig] * 1e9, fs=fs10, nperseg=int(8 * fs10))
     _, p_bg_t = welch(t10[m_bg] * 1e9, fs=fs10, nperseg=int(8 * fs10))
-    psd_3c_sig = p_sig_z + p_sig_r + p_sig_t
-    psd_3c_bg = p_bg_z + p_bg_r + p_bg_t
-    spec_snr_db = 10.0 * np.log10(np.maximum(psd_3c_sig, 1e-12) / np.maximum(psd_3c_bg, 1e-12))
+    spec_snr_db = 10.0 * np.log10(
+        np.maximum(p_sig_z + p_sig_r + p_sig_t, 1e-12)
+        / np.maximum(p_bg_z + p_bg_r + p_bg_t, 1e-12)
+    )
     band_sel = (f_psd >= 2.0) & (f_psd <= 12.0)
     i_fmax = np.where(band_sel)[0][int(np.argmax(spec_snr_db[band_sel]))]
     peak_spec_freq_hz = float(f_psd[i_fmax])
@@ -196,8 +244,6 @@ def analyze_shel_tphase(cache_dir: Path) -> dict:
 
     # 2. Dec 1 Mk 54 calibration comparison on II.SHEL.10 (predicted 21:11:31 UTC)
     dec01_file = cache_dir / "dec01_II_SHEL_10_BHZ_BH1_BH2.mseed"
-    if not dec01_file.is_file():
-        dec01_file = cache_dir / "dec01_24h_II_SHEL_10_BHZ_BH1_BH2.mseed"
     t_dec01_pred = UTCDateTime("2017-12-01T21:11:31.0Z")
     dz10, dr10, dt10, dfs10, dt0_10 = _load_calibrated_zrt(
         dec01_file,
@@ -219,43 +265,41 @@ def analyze_shel_tphase(cache_dir: Path) -> dict:
         e3c_dec[np.abs(t_e5_dec) <= 45], e3c_dec[(t_e5_dec >= -360) & (t_e5_dec <= -30)]
     )
     dec_peak_rms = float(np.max(e3c_dec[np.abs(t_e5_dec) <= 45]))
-    # Quadrature noise subtraction lower bound on Nov15 / Dec01 amplitude ratio
+    # Quadrature noise subtraction on BOTH Nov 15 numerator and Dec 1 denominator
     dec_net_upper = max(1.0, float(np.sqrt(max(0.0, dec_peak_rms**2 - dec_bg_med**2))))
-    nov15_to_dec01_amp_lb = rms_3c_nov15_10 / dec_net_upper
+    nov15_to_dec01_amp_lb = net_3c_nov15_10 / dec_net_upper
 
-    # 3. 8-day multi-day negative control on II.SHEL.10.BHZ (2-9 Hz, ±90s around 14:58:42Z)
+    # 3. Unified apples-to-apples 1C BHZ (2-9 Hz, 2s RMS, ±90s) 8-day control + Dec 1 Mk 54
     ctrl_rows = []
     day_files = [
-        ("2017-11-08", "Mié", cache_dir / "ctrl_20171108_II_SHEL_10_BHZ.mseed"),
-        ("2017-11-12", "Dom", cache_dir / "ctrl_20171112_II_SHEL_10_BHZ.mseed"),
-        ("2017-11-13", "Lun", cache_dir / "ctrl_20171113_II_SHEL_10_BHZ.mseed"),
-        ("2017-11-14", "Mar", cache_dir / "nov14_II_SHEL_10_BHZ_BH1_BH2.mseed"),
-        ("2017-11-15", "Mié", cache_dir / "nov15_II_SHEL_10_BHZ_BH1_BH2.mseed"),
-        ("2017-11-16", "Jue", cache_dir / "ctrl_20171116_II_SHEL_10_BHZ.mseed"),
-        ("2017-11-17", "Vie", cache_dir / "ctrl_20171117_II_SHEL_10_BHZ.mseed"),
-        ("2017-11-22", "Mié", cache_dir / "ctrl_20171122_II_SHEL_10_BHZ.mseed"),
+        ("2017-11-08", "Mié", UTCDateTime("2017-11-08T14:58:42.6Z"), cache_dir / "ctrl_20171108_II_SHEL_10_BHZ.mseed"),
+        ("2017-11-12", "Dom", UTCDateTime("2017-11-12T14:58:42.6Z"), cache_dir / "ctrl_20171112_II_SHEL_10_BHZ.mseed"),
+        ("2017-11-13", "Lun", UTCDateTime("2017-11-13T14:58:42.6Z"), cache_dir / "ctrl_20171113_II_SHEL_10_BHZ.mseed"),
+        ("2017-11-14", "Mar", UTCDateTime("2017-11-14T14:58:42.6Z"), cache_dir / "nov14_II_SHEL_10_BHZ_BH1_BH2.mseed"),
+        ("2017-11-15", "Mié", UTCDateTime("2017-11-15T14:58:42.6Z"), cache_dir / "nov15_II_SHEL_10_BHZ_BH1_BH2.mseed"),
+        ("2017-11-16", "Jue", UTCDateTime("2017-11-16T14:58:42.6Z"), cache_dir / "ctrl_20171116_II_SHEL_10_BHZ.mseed"),
+        ("2017-11-17", "Vie", UTCDateTime("2017-11-17T14:58:42.6Z"), cache_dir / "ctrl_20171117_II_SHEL_10_BHZ.mseed"),
+        ("2017-11-22", "Mié", UTCDateTime("2017-11-22T14:58:42.6Z"), cache_dir / "ctrl_20171122_II_SHEL_10_BHZ.mseed"),
+        ("2017-12-01", "Mk54", t_dec01_pred, dec01_file),
     ]
-    for day_str, wd, fpath in day_files:
-        tc = UTCDateTime(f"{day_str}T14:58:42.6Z")
-        st_c = read(str(fpath)).select(channel="BHZ")
-        st_c.merge(method=1, fill_value="interpolate")
-        tr_c = st_c[0].copy().trim(tc - 420, tc + 300)
-        fsc = float(tr_c.stats.sampling_rate)
-        env_c = rms_envelope(bandpass(tr_c.data, fsc, 2.0, 9.0), fsc, 2.0)
-        t_ec = np.arange(len(env_c)) / fsc + 1.0 + (tr_c.stats.starttime - tc)
-        c_snr, c_z, _ = robust_snr_z(
-            env_c[np.abs(t_ec) <= 90], env_c[(t_ec >= -390) & (t_ec <= -90)]
-        )
+    for day_str, wd, tc, fpath in day_files:
+        c_snr, c_z = _shel_1c_control_snr(fpath, tc)
         ctrl_rows.append({"day": day_str, "weekday": wd, "snr_2s": c_snr, "z_mad": c_z})
+    mc_df = pd.DataFrame(ctrl_rows)
 
     return {
         "dist_km": dist_km,
         "az_deg": az_deg,
         "baz_deg": baz_deg,
-        "peak_utc": peak_utc.isoformat(),
+        "peak_utc": format_utc_rounded(peak_utc, decimals=2),
+        "peak_utc_obj": peak_utc,
         "v_app_kms": v_app,
-        "snr_2s_z10": snr_z10,
-        "z_mad_z10": z_mad10,
+        "snr_2s_z10_cal": snr_z10,
+        "z_mad_z10_cal": z_mad10,
+        "snr_1c_nov15_ctrl_metric": float(mc_df.set_index("day").loc["2017-11-15", "snr_2s"]),
+        "z_mad_1c_nov15_ctrl_metric": float(mc_df.set_index("day").loc["2017-11-15", "z_mad"]),
+        "snr_1c_nov14_ctrl_metric": float(mc_df.set_index("day").loc["2017-11-14", "snr_2s"]),
+        "snr_1c_dec01_ctrl_metric": float(mc_df.set_index("day").loc["2017-12-01", "snr_2s"]),
         "snr_3c_10": snr_3c_10,
         "snr_3c_00": snr_3c_00,
         "z_mad_3c_00": z_3c_00,
@@ -272,8 +316,7 @@ def analyze_shel_tphase(cache_dir: Path) -> dict:
         "dec01_peak_rms_nms": dec_peak_rms,
         "nov15_to_dec01_amp_lb": nov15_to_dec01_amp_lb,
         "nov15_to_dec01_energy_lb": nov15_to_dec01_amp_lb**2,
-        "multiday_controls": pd.DataFrame(ctrl_rows),
-        # Waveform slices for plotting (±150 s around peak)
+        "multiday_controls": mc_df,
         "waveforms": {
             "t_nov15": t_ax10,
             "z_nov15_nms": z10_f,
@@ -332,7 +375,7 @@ def _verify_narrowband_pn(
     return {
         "dist_km": dist_km,
         "pn_iasp91_s": pn_tt,
-        "peak_utc": (t0 + dt_pk).isoformat(),
+        "peak_utc": format_utc_rounded(t0 + dt_pk, decimals=1),
         "dt_pk_s": dt_pk,
         "amp_z_nm": amp_z,
         "amp_r_nm": amp_r,
@@ -346,8 +389,64 @@ def _verify_narrowband_pn(
     }
 
 
+def pairwise_coincidence_score(
+    e_1hz: np.ndarray,
+    t_1hz: np.ndarray,
+    origin_s: int,
+    efi_win: tuple[int, int] = (80, 115),
+    lag_range_s: tuple[int, int] = (15, 45),
+) -> tuple[float, float, float, int]:
+    """Compute exact pairwise-lag-constrained joint SNR for a candidate origin at `origin_s`.
+
+    Evaluates every pair (t_efi, t_trqa) with t_efi in [origin_s + efi_win[0], origin_s + efi_win[1]]
+    and t_trqa - t_efi strictly inside [lag_range_s[0], lag_range_s[1]] seconds.
+    Returns (best_joint_snr, efi_snr_at_best, trqa_snr_at_best, best_lag_s).
+    """
+    best_j = 0.0
+    best_e = 0.0
+    best_t = 0.0
+    best_lag = lag_range_s[0]
+    n_e = len(e_1hz)
+    n_t = len(t_1hz)
+    for te in range(origin_s + efi_win[0], min(origin_s + efi_win[1] + 1, n_e)):
+        if te < 0:
+            continue
+        se = float(e_1hz[te])
+        if se <= best_j:
+            continue
+        t_lo = te + lag_range_s[0]
+        t_hi = min(te + lag_range_s[1] + 1, n_t)
+        if t_lo >= t_hi:
+            continue
+        sub_t = t_1hz[t_lo:t_hi]
+        idx_max = int(np.argmax(sub_t))
+        st_v = float(sub_t[idx_max])
+        j = min(se, st_v)
+        if j > best_j:
+            best_j = j
+            best_e = se
+            best_t = st_v
+            best_lag = lag_range_s[0] + idx_max
+    return best_j, best_e, best_t, best_lag
+
+
+def _normalized_1hz_35_50(mseed_path: Path, t_start: UTCDateTime, t_end: UTCDateTime) -> np.ndarray:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        st = read(str(mseed_path)).select(channel="BHZ")
+        st.merge(method=1, fill_value="interpolate")
+    tr = st[0].copy().trim(t_start, t_end)
+    fs = float(tr.stats.sampling_rate)
+    env = rms_envelope(bandpass(tr.data, fs, 3.5, 5.0), fs, 2.0)
+    med = float(np.median(env))
+    n_sec = int(len(env) / fs)
+    return np.array(
+        [np.max(env[int(s * fs) : int((s + 1) * fs)]) for s in range(n_sec)], dtype=float
+    ) / max(med, 1e-12)
+
+
 def analyze_regional_body_waves_and_h2(cache_dir: Path) -> dict:
-    """Reproduce IU.TRQA & II.EFI narrowband Pn/Pg (Nov 15 & Dec 1) + 4h joint H2 pre-event scan."""
+    """Reproduce IU.TRQA & II.EFI narrowband Pn/Pg (Nov 15 & Dec 1) + pairwise-lag H2 scan."""
     trqa_15 = _verify_narrowband_pn(
         cache_dir,
         "IU.TRQA",
@@ -426,44 +525,41 @@ def analyze_regional_body_waves_and_h2(cache_dir: Path) -> dict:
         UTCDateTime("2017-12-01T20:07:10Z"),
     )
 
-    # Joint 4-hour coincidence scan (10:00–13:55 UTC) on II.EFI.00 (80m borehole) + IU.TRQA.10
+    # Calibrate the EXACT pairwise coincidence scan metric on Dec 1 Mk 54 (~105 kg TNT)
+    dec_t0 = UTCDateTime("2017-12-01T19:55:00Z")
+    dec_t1 = UTCDateTime("2017-12-01T20:20:00Z")
+    e_dec = _normalized_1hz_35_50(cache_dir / "dec01_II_EFI_00_BHZ_BH1_BH2.mseed", dec_t0, dec_t1)
+    t_dec = _normalized_1hz_35_50(cache_dir / "dec01_IU_TRQA_10_BHZ_BH1_BH2.mseed", dec_t0, dec_t1)
+    dec_origin_s = int(T0_DEC01 - dec_t0)
+    dec_joint, dec_e_snr, dec_t_snr, dec_lag = pairwise_coincidence_score(
+        e_dec, t_dec, dec_origin_s, efi_win=(80, 120), lag_range_s=(15, 45)
+    )
+    # Threshold calibrated directly below Dec 1 Mk 54's observed pairwise score
+    coinc_threshold = min(3.1, max(2.5, math.floor(dec_joint * 10.0) / 10.0))
+
+    # Pairwise-lag-constrained 4h H2 scan (10:00:00–13:55:00 UTC) on II.EFI.00 + IU.TRQA.10
     t_base = UTCDateTime("2017-11-15T10:00:00Z")
     t_end = UTCDateTime("2017-11-15T14:00:00Z")
-    st_e = read(str(cache_dir / "nov15_II_EFI_00_BHZ_BH1_BH2.mseed")).select(channel="BHZ")
-    st_e.merge(method=1, fill_value="interpolate")
-    tr_e = st_e[0].copy().trim(t_base, t_end)
-    fs_e = float(tr_e.stats.sampling_rate)
-    ee = rms_envelope(bandpass(tr_e.data, fs_e, 3.5, 5.0), fs_e, 2.0)
-    med_e = float(np.median(ee))
-
-    st_t = read(str(cache_dir / "nov15_IU_TRQA_10_BHZ_BH1_BH2.mseed")).select(channel="BHZ")
-    st_t.merge(method=1, fill_value="interpolate")
-    tr_t = st_t[0].copy().trim(t_base, t_end)
-    fs_t = float(tr_t.stats.sampling_rate)
-    et = rms_envelope(bandpass(tr_t.data, fs_t, 3.5, 5.0), fs_t, 2.0)
-    med_t = float(np.median(et))
-
-    n_sec = min(int(len(ee) / fs_e), int(len(et) / fs_t)) - 5
-    e_1hz = np.array([np.max(ee[int(s * fs_e) : int((s + 1) * fs_e)]) for s in range(n_sec)]) / med_e
-    t_1hz = np.array([np.max(et[int(s * fs_t) : int((s + 1) * fs_t)]) for s in range(n_sec)]) / med_t
+    e_1hz = _normalized_1hz_35_50(cache_dir / "nov15_II_EFI_00_BHZ_BH1_BH2.mseed", t_base, t_end)
+    t_1hz = _normalized_1hz_35_50(cache_dir / "nov15_IU_TRQA_10_BHZ_BH1_BH2.mseed", t_base, t_end)
+    n_sec = min(len(e_1hz), len(t_1hz))
 
     scan_times_h = []
     scan_joint_snr = []
     scan_efi_snr = []
     scan_trq_snr = []
     coinc_events = []
-    for s in range(60, n_sec - 180, 10):
-        se = float(np.max(e_1hz[s + 80 : s + 115]))
-        st_v = float(np.max(t_1hz[s + 110 : s + 140]))
-        j = min(se, st_v)
+    for s in range(0, n_sec - 170, 10):
+        j, se, st_v, lag = pairwise_coincidence_score(
+            e_1hz, t_1hz, s, efi_win=(80, 115), lag_range_s=(15, 45)
+        )
         scan_times_h.append(10.0 + s / 3600.0)
         scan_joint_snr.append(j)
         scan_efi_snr.append(se)
         scan_trq_snr.append(st_v)
-        if j >= 3.5:
-            coinc_events.append((t_base + s, se, st_v, j))
+        if j >= coinc_threshold:
+            coinc_events.append((t_base + s, se, st_v, j, lag))
 
-    # Deduplicate detections within 60 s
     coinc_events.sort(key=lambda x: -x[3])
     dedup = []
     for item in coinc_events:
@@ -471,8 +567,9 @@ def analyze_regional_body_waves_and_h2(cache_dir: Path) -> dict:
             dedup.append(item)
     dedup.sort(key=lambda x: x[0])
 
-    # Count pre-13:50 UTC detections
     prior_events = [d for d in dedup if d[0] < UTCDateTime("2017-11-15T13:50:00Z")]
+    pre_mask = np.array(scan_times_h) < (13.0 + 50.0 / 60.0)
+    max_pre_joint = float(np.max(np.array(scan_joint_snr)[pre_mask]))
 
     return {
         "trqa_nov15": trqa_15,
@@ -486,9 +583,23 @@ def analyze_regional_body_waves_and_h2(cache_dir: Path) -> dict:
         "h2_scan_joint_snr": np.array(scan_joint_snr),
         "h2_scan_efi_snr": np.array(scan_efi_snr),
         "h2_scan_trqa_snr": np.array(scan_trq_snr),
+        "h2_coinc_threshold": coinc_threshold,
+        "h2_dec01_benchmark": {
+            "joint_snr": dec_joint,
+            "efi00_snr": dec_e_snr,
+            "trqa10_snr": dec_t_snr,
+            "lag_s": dec_lag,
+        },
+        "h2_max_pre1350_joint_snr": max_pre_joint,
         "h2_coincident_events": [
-            {"origin_utc": o.isoformat(), "efi00_snr": se, "trqa10_snr": st_v, "joint_snr": j}
-            for o, se, st_v, j in dedup
+            {
+                "origin_utc": format_utc_rounded(o, decimals=0),
+                "efi00_snr": se,
+                "trqa10_snr": st_v,
+                "joint_snr": j,
+                "lag_s": lag,
+            }
+            for o, se, st_v, j, lag in dedup
         ],
         "h2_prior_events_count": len(prior_events),
     }
@@ -496,15 +607,16 @@ def analyze_regional_body_waves_and_h2(cache_dir: Path) -> dict:
 
 def analyze_negative_controls_and_catalog(cache_dir: Path) -> dict:
     """Verify II.SUR daily mine-blast false positive and summarize USGS Nov 15 / Dec 1 catalogs."""
-    # II.SUR (Sutherland, South Africa) — scheduled 17:09 SAST (15:09:20 UTC) mine blast!
     sur_snrs = {}
     for tag, day_str, fn in [
         ("nov15", "2017-11-15", "nov15_II_SUR_10_BHZ_BH1_BH2.mseed"),
         ("nov14", "2017-11-14", "nov14_II_SUR_10_BHZ_BH1_BH2.mseed"),
     ]:
         tc = UTCDateTime(f"{day_str}T15:09:21Z")
-        st = read(str(cache_dir / fn)).select(channel="BHZ")
-        st.merge(method=1, fill_value="interpolate")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            st = read(str(cache_dir / fn)).select(channel="BHZ")
+            st.merge(method=1, fill_value="interpolate")
         tr = st[0].copy().trim(tc - 420, tc + 240)
         fs = float(tr.stats.sampling_rate)
         env = rms_envelope(bandpass(tr.data, fs, 2.0, 9.0), fs, 2.0)
@@ -512,28 +624,32 @@ def analyze_negative_controls_and_catalog(cache_dir: Path) -> dict:
         snr, z, _ = robust_snr_z(env[np.abs(t_e) <= 60], env[(t_e >= -360) & (t_e <= -60)])
         sur_snrs[tag] = {"snr": snr, "z_mad": z}
 
-    # Check other non-detection oceanic stations directly from cached Nov 15 & Nov 14 MiniSEED
     other_stations = []
     for sta, loc, cha_tag, v_nom in [
-        ("II.ASCN", "10", "BHZ_BH1_BH2", 1.48),
-        ("IU.TRIS", "00", "BHZ_BH1_BH2", 1.48),
-        ("G.CRZF", "00", "BHZ_BHN_BHE", 1.46),
-        ("II.HOPE", "10", "BHZ_BH1_BH2", 1.48),
+        ("II.ASCN", "10", "BHZ_BH1_BH2", 1.476),
+        ("IU.TRIS", "00", "BHZ_BH1_BH2", 1.476),
+        ("G.CRZF", "00", "BHZ_BHN_BHE", 1.460),
+        ("II.HOPE", "10", "BHZ_BH1_BH2", 1.476),
     ]:
         net, scode = sta.split(".")
         dist_km, az_deg, _ = _station_geom(sta)
         dt_pred = dist_km / v_nom
         snrs = {}
-        for day_tag, t_orig in [("nov15", T0_NOV15_REF), ("nov14", UTCDateTime("2017-11-14T13:51:13Z"))]:
+        for day_tag, t_orig in [
+            ("nov15", T0_NOV15),
+            ("nov14", UTCDateTime("2017-11-14T13:51:05Z")),
+        ]:
             tc = t_orig + dt_pred
             fn = cache_dir / f"{day_tag}_{net}_{scode}_{loc}_{cha_tag}.mseed"
-            st = read(str(fn)).select(channel="BHZ")
-            st.merge(method=1, fill_value="interpolate")
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                st = read(str(fn)).select(channel="BHZ")
+                st.merge(method=1, fill_value="interpolate")
             tr = st[0].copy().trim(tc - 420, tc + 240)
             fs = float(tr.stats.sampling_rate)
             env = rms_envelope(bandpass(tr.data, fs, 2.0, 8.0), fs, 2.0)
             t_e = np.arange(len(env)) / fs + 1.0 + (tr.stats.starttime - tc)
-            snr, z, _ = robust_snr_z(env[np.abs(t_e) <= 90], env[(t_e >= -360) & (t_e <= -90)])
+            snr, _, _ = robust_snr_z(env[np.abs(t_e) <= 90], env[(t_e >= -360) & (t_e <= -90)])
             snrs[day_tag] = snr
         other_stations.append(
             {
@@ -545,8 +661,8 @@ def analyze_negative_controls_and_catalog(cache_dir: Path) -> dict:
             }
         )
 
-    usgs_15 = json.loads((cache_dir / "usgs_20171115_m30.json").read_text())
-    usgs_01 = json.loads((cache_dir / "usgs_20171201_calday.json").read_text())
+    usgs_15 = json.loads((cache_dir / "usgs_20171115_m30.json").read_text(encoding="utf-8"))
+    usgs_01 = json.loads((cache_dir / "usgs_20171201_calday.json").read_text(encoding="utf-8"))
     chile_eq = None
     for f in usgs_01.get("features", []):
         p = f["properties"]
@@ -572,22 +688,19 @@ def analyze_negative_controls_and_catalog(cache_dir: Path) -> dict:
 
 
 def build_seismic_summary_table(shel: dict, reg: dict, ctrl: dict) -> pd.DataFrame:
-    """Assemble clean station-by-station seismic results table for CSV output."""
-    nov14_shel = float(
-        shel["multiday_controls"].set_index("day").loc["2017-11-14", "snr_2s"]
-    )
+    """Assemble station-by-station seismic results table using consistent same-row SNR metrics."""
     rows = [
         {
             "station": "II.SHEL",
             "location": "Isla Santa Elena (pozo 60m + 5.8m)",
             "dist_km": shel["dist_km"],
             "az_deg": shel["az_deg"],
-            "phase_band": "Onda T SOFAR (2.0–9.0 Hz / 2.5–6.5 Hz)",
-            "nov15_arrival_utc": shel["peak_utc"][:21],
-            "nov15_snr": shel["snr_2s_z10"],
-            "nov15_z_mad": shel["z_mad_z10"],
-            "dec01_snr": shel["dec01_snr_3c"],
-            "nov14_ctrl_snr": nov14_shel,
+            "phase_band": "Onda T SOFAR (1C BHZ 2.0–9.0 Hz, ±90s)",
+            "nov15_arrival_utc": shel["peak_utc"],
+            "nov15_snr": shel["snr_1c_nov15_ctrl_metric"],
+            "nov15_z_mad": shel["z_mad_1c_nov15_ctrl_metric"],
+            "dec01_snr": shel["snr_1c_dec01_ctrl_metric"],
+            "nov14_ctrl_snr": shel["snr_1c_nov14_ctrl_metric"],
             "verdict": "CONFIRMADA_ONDA_T",
         },
         {
@@ -596,7 +709,7 @@ def build_seismic_summary_table(shel: dict, reg: dict, ctrl: dict) -> pd.DataFra
             "dist_km": reg["trqa_nov15"]["dist_km"],
             "az_deg": _station_geom("IU.TRQA")[1],
             "phase_band": "Onda corporal Pn (3.5–5.0 Hz)",
-            "nov15_arrival_utc": reg["trqa_nov15"]["peak_utc"][:21],
+            "nov15_arrival_utc": reg["trqa_nov15"]["peak_utc"],
             "nov15_snr": reg["trqa_nov15"]["snr_2s"],
             "nov15_z_mad": reg["trqa_nov15"]["z_mad"],
             "dec01_snr": reg["trqa_dec01"]["snr_2s"],
@@ -609,7 +722,7 @@ def build_seismic_summary_table(shel: dict, reg: dict, ctrl: dict) -> pd.DataFra
             "dist_km": reg["efi00_nov15"]["dist_km"],
             "az_deg": _station_geom("II.EFI")[1],
             "phase_band": "Onda corporal Pn/Pg (3.5–5.0 Hz)",
-            "nov15_arrival_utc": reg["efi00_nov15"]["peak_utc"][:21],
+            "nov15_arrival_utc": reg["efi00_nov15"]["peak_utc"],
             "nov15_snr": reg["efi00_nov15"]["snr_2s"],
             "nov15_z_mad": reg["efi00_nov15"]["z_mad"],
             "dec01_snr": reg["efi00_dec01"]["snr_2s"],

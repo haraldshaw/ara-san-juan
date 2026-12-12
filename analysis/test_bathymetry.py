@@ -45,6 +45,32 @@ class BathymetryAndWeatherTests(unittest.TestCase):
         self.assertLess(sh_auv_5, sh_towed_5)
         self.assertAlmostEqual(sh_surf_30, 0.0, places=6)
 
+        # Regression test (Finding #3): at identical low grazing angle (5°), straight rays
+        # to z=0 (surface) and z=-795 m (above rim) intersect the exact same canyon wall.
+        sh_surf_5 = bathymetry.raycast_shadow_fraction(
+            Z, dx, 5.0, "surface", (1.0, 0.0)
+        )
+        self.assertAlmostEqual(sh_surf_5, sh_towed_5, delta=1.0)
+
+        # Unnormalized across_unit must give identical result to unit vector
+        sh_towed_5_scaled = bathymetry.raycast_shadow_fraction(
+            Z, dx, 5.0, "plateau_towed", (3.0, 0.0), rim_elevation_m=-845.0, altitude_m=50.0
+        )
+        self.assertAlmostEqual(sh_towed_5_scaled, sh_towed_5, places=6)
+
+    def test_negative_invariants_and_domain_guards(self):
+        with self.assertRaises(ValueError):
+            bathymetry.fit_plane(np.array([np.nan, np.nan]), np.array([0.0, 1.0]), np.array([0.0, 1.0]))
+        with self.assertRaises(ValueError):
+            bathymetry.multibeam_footprint_m(907.0, 90.0)
+        with self.assertRaises(ValueError):
+            bathymetry.multibeam_footprint_m(-100.0, 10.0)
+        z = np.full((11, 11), -900.0)
+        with self.assertRaises(ValueError):
+            bathymetry.raycast_shadow_fraction(z, 50.0, 0.0, "surface", (1.0, 0.0))
+        with self.assertRaises(ValueError):
+            bathymetry.raycast_shadow_fraction(z, 50.0, 10.0, "surface", (0.0, 0.0))
+
     def test_rayleigh_extremes_ratios(self):
         ext = weather.rayleigh_extremes(5.0)
         self.assertAlmostEqual(ext["h_1_10_m"], 6.35, places=2)

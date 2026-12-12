@@ -46,6 +46,12 @@ class KinematicsTests(unittest.TestCase):
         self.assertGreater(refs["port_stanley_malvinas"]["distance_km"], 640.0)
         self.assertGreater(refs["port_stanley_malvinas"]["distance_nm"], 345.0)
 
+    def test_invalid_dead_reckoning_inputs_raise(self):
+        with self.assertRaises(ValueError):
+            kinematics.propagate_two_leg_dr(-46.8, -60.15, n_steps=0)
+        with self.assertRaises(ValueError):
+            kinematics.propagate_two_leg_dr(-46.8, -60.15, total_hours=10.0, turn_after_hours=12.0)
+
 
 if __name__ == "__main__":
     unittest.main()

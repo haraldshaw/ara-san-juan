@@ -269,8 +269,24 @@ def plot_canyon_and_sonar(cache_dir: Path, bathy: dict, out_path: Path) -> None:
     axA.contour(coords_km, coords_km, Z_n, levels=np.arange(-980, -820, 20), colors="black", linewidths=0.45, alpha=0.6)
     axA.contour(coords_km, coords_km, Z_g, levels=[-910], colors="white", linewidths=1.3, linestyles="--")
 
+    at_df = bathy["atlantis_passes"].set_index("survey_id")
+    at_c = at_df.loc["AT39-02C"]
+    at_b = at_df.loc["AT39-02B"]
+    sh = bathy["shadow_curves"]
+    sh_idx = sh.set_index("grazing_deg")
+    towed_7 = float(sh_idx.loc[7, "plateau_towed_50m_shadow_pct"])
+    auv_7 = float(sh_idx.loc[7, "terrain_auv_60m_shadow_pct"])
+    gmrt_7 = float(sh_idx.loc[7, "gmrt_gebco_towed_50m_shadow_pct"])
+
     for i, (tx, ty) in enumerate(at_tracks["AT39-02C"]):
-        axA.plot(tx, ty, color="white", lw=0.7, alpha=0.65, label="Derrotas R/V Atlantis AT39-02C (pasa a 85 m)" if i == 0 else None)
+        axA.plot(
+            tx,
+            ty,
+            color="white",
+            lw=0.7,
+            alpha=0.65,
+            label=f"Derrotas R/V Atlantis AT39-02C (pasa a {at_c['closest_approach_m']:.0f} m)" if i == 0 else None,
+        )
 
     # Across-canyon transect line
     az_rad = np.radians(321.5)
@@ -292,13 +308,12 @@ def plot_canyon_and_sonar(cache_dir: Path, bathy: dict, out_path: Path) -> None:
     zg = bathy["profile_gmrt_m"]
     axB.fill_between(skm, -975, zn, color="#D6CCC2", alpha=0.75)
     axB.plot(skm, zn, color="#0F172A", lw=2.0, label=f"NCEI EM122 nativo (piso {bathy['trough_z_m']:.0f} m, relieve {bathy['local_relief_m']:.0f} m)")
-    axB.plot(skm, zg, color=C_RED, ls="--", lw=1.5, label=f"GMRT v4.5.1 / GEBCO 15″ (corrido ~{bathy['gebco_total_shift_m']:.0f} m SE)")
-    axB.plot(skm, bathy["profile_rim_m"], color=C_SLATE, ls=":", lw=1.2, label="Plano de bordes interfluviales (-850 m)")
+    axB.plot(skm, zg, color=C_RED, ls="--", lw=1.5, label=f"GMRT v4.5.1 / GEBCO 15″ (corrido {bathy['gebco_total_shift_m']:.0f} m SE)")
+    axB.plot(skm, bathy["profile_rim_m"], color=C_SLATE, ls=":", lw=1.2, label=f"Plano de bordes interfluviales ({bathy['rim_plane_at_wreck_m']:.0f} m)")
 
     # Illustrate plateau-towed SSS ray from SE rim (-1.45 km, -795 m) blocked by rim shoulder
     src_s, src_z = -1.45, -795.0
     axB.scatter([src_s], [src_z], marker="v", s=85, color=C_RED, edgecolor="black", zorder=8, label="Sonar remolcado (+50 m sobre borde)")
-    # Tangent ray over SE shoulder (~-0.78 km, -856 m)
     slope_ray = (-856.0 - src_z) / (-0.78 - src_s)
     s_ray = np.linspace(src_s, -0.05, 80)
     z_ray = src_z + slope_ray * (s_ray - src_s)
@@ -306,16 +321,15 @@ def plot_canyon_and_sonar(cache_dir: Path, bathy: dict, out_path: Path) -> None:
     z_bed_ray = np.interp(s_ray, skm, zn)
     axB.fill_between(s_ray, z_bed_ray, z_ray, where=(z_ray > z_bed_ray) & (s_ray > -0.78), color="#FCA5A5", alpha=0.55, label="Zona de sombra acústica tras borde SE")
 
-    # Terrain-following AUV (+60 m local)
     axB.scatter([-0.20], [-872.0], marker=">", s=90, color=C_TEAL, edgecolor="black", zorder=9, label="AUV Hugin 6000 (+60 m local, HISAS 4 cm)")
     axB.plot([-0.20, 0.0], [-872.0, bathy["wreck_z_ncei_m"]], color=C_TEAL, lw=1.3)
     axB.scatter([0.0], [bathy["wreck_z_ncei_m"]], marker="*", s=200, color=C_RED, edgecolor="white", lw=0.8, zorder=10)
 
     axB.annotate(
-        "R/V Atlantis AT39-02C (z=0 m)\npasó a 85 m (haz 16×16 m)\n→ casco diluido < RMSE 3.9 m",
+        f"R/V Atlantis AT39-02C (z=0 m)\npasó a {at_c['closest_approach_m']:.0f} m (haz {at_c['footprint_along_m']:.1f}×{at_c['footprint_across_m']:.1f} m)\n→ casco diluido ({at_c['beam_averaged_hull_bump_m']:.2f} m < RMSE {bathy['at39_02a_overlap_rmse_m']:.2f} m)",
         xy=(0.08, bathy["wreck_z_ncei_m"] + 15),
-        xytext=(0.75, -765),
-        fontsize=7.8,
+        xytext=(0.55, -765),
+        fontsize=7.6,
         bbox=dict(boxstyle="round,pad=0.3", fc="#EFF6FF", ec=C_BLUE),
         arrowprops=dict(arrowstyle="->", color=C_BLUE, lw=1.2, ls="-."),
     )
@@ -327,33 +341,36 @@ def plot_canyon_and_sonar(cache_dir: Path, bathy: dict, out_path: Path) -> None:
     axB.legend(loc="upper left", fontsize=7.0)
     axB.grid(alpha=0.25)
 
-    # Panel C: 3D ray-casting shadow fraction vs grazing angle
+    # Panel C: 3D ray-casting shadow fraction vs grazing angle (exact fixed-step straight rays)
     axC = fig.add_subplot(gs[1, 0])
-    sh = bathy["shadow_curves"]
     axC.axvspan(5, 15, color="#FEE2E2", alpha=0.45, label="Ángulo rasante típico sonar remolcado (5°–15°)")
-    axC.axvspan(30, 60, color="#DBEAFE", alpha=0.45, label="Ángulo típico multihaz de superficie (30°–60°)")
-    axC.plot(sh["grazing_deg"], sh["plateau_towed_50m_shadow_pct"], color=C_RED, marker="o", lw=2.0, label="Remolcado (+50 m borde, NCEI EM122)")
-    axC.plot(sh["grazing_deg"], sh["gmrt_gebco_towed_50m_shadow_pct"], color=C_AMBER, marker="s", ls="--", lw=1.5, label="Remolcado sobre GMRT/GEBCO (subestima 3.1× a 7°)")
-    axC.plot(sh["grazing_deg"], sh["terrain_auv_60m_shadow_pct"], color=C_TEAL, marker="D", lw=2.0, label="AUV Hugin siguiendo terreno (+60 m; 5.8× menos a 7°)")
-    axC.plot(sh["grazing_deg"], sh["surface_mbes_shadow_pct"], color=C_BLUE, marker="x", lw=1.6, label="Multihaz superficie z=0 m (0.0% a ≥30°)")
+    axC.axvspan(30, 60, color="#DBEAFE", alpha=0.45, label="Dominio operativo multihaz superficie (30°–60°)")
+    axC.plot(sh["grazing_deg"], sh["plateau_towed_50m_shadow_pct"], color=C_RED, marker="o", lw=2.0, label=f"Remolcado (+50 m borde, NCEI: {towed_7:.1f}% a 7°)")
+    axC.plot(sh["grazing_deg"], sh["gmrt_gebco_towed_50m_shadow_pct"], color=C_AMBER, marker="s", ls="--", lw=1.5, label=f"Remolcado sobre GMRT/GEBCO (subestima {towed_7/max(gmrt_7, 0.1):.1f}× a 7°)")
+    axC.plot(sh["grazing_deg"], sh["terrain_auv_60m_shadow_pct"], color=C_TEAL, marker="D", lw=2.0, label=f"AUV Hugin terreno (+60 m: {auv_7:.1f}% a 7°, {towed_7/max(auv_7, 0.1):.1f}× menos)")
+    # Plot surface MBES strictly over its physical swath domain (30°-60° grazing, 0.0% shadow)
+    sh_surf = sh[sh["grazing_deg"] >= 30]
+    axC.plot(sh_surf["grazing_deg"], sh_surf["surface_mbes_shadow_pct"], color=C_BLUE, marker="x", ms=7, lw=2.2, label="Multihaz superficie z=0 m en banda 30°–60° (0.0%)")
     axC.set_xlim(2, 62)
-    axC.set_ylim(-2, 82)
+    axC.set_ylim(-2, 84)
     axC.set_xlabel("Ángulo rasante nominal (°)")
     axC.set_ylabel("Piso del cañón en sombra geométrica (%)")
     axC.set_title("C. Trazado de Rayos 3D Sobre el Terreno Real del Cañón")
-    axC.legend(loc="upper right", fontsize=7.6)
+    axC.legend(loc="upper right", fontsize=7.4)
     axC.grid(alpha=0.25)
 
-    # Panel D: Resolution leap vs hull dimensions
+    # Panel D: Resolution leap vs hull dimensions (evaluated at measured EM122 depth)
     axD = fig.add_subplot(gs[1, 1])
-    at_df = bathy["atlantis_passes"].set_index("survey_id")
+    em122_60 = bathymetry.multibeam_footprint_m(abs(bathy["wreck_z_ncei_m"]), 60.0)[1]
     res_items = [
         ("Hugin 6000 AUV\nHISAS 1030 (SAS)", 0.04, C_TEAL),
         ("Hugin 6000 AUV\nEM2040 (+60 m)", 1.40, "#10B981"),
-        ("R/V Atlantis AT39-02C\nEM122 (85 m / 5.4° off-nadir)", float(at_df.loc["AT39-02C", "footprint_across_m"]), C_PURPLE),
-        ("R/V Atlantis AT39-02B\nEM122 (759 m / 40° off-nadir)", float(at_df.loc["AT39-02B", "footprint_across_m"]), C_AMBER),
-        ("Multihaz 1°×1° superficie\n(60° off-nadir / 30° rasante)", bathymetry.multibeam_footprint_m(907.0, 60.0)[1], C_RED),
+        (f"R/V Atlantis AT39-02C\nEM122 ({at_c['closest_approach_m']:.0f} m / {at_c['off_nadir_deg']:.1f}° off-nadir)", float(at_c["footprint_across_m"]), C_PURPLE),
+        (f"R/V Atlantis AT39-02B\nEM122 ({at_b['closest_approach_m']:.0f} m / {at_b['off_nadir_deg']:.1f}° off-nadir)", float(at_b["footprint_across_m"]), C_AMBER),
+        ("Multihaz 1°×1° superficie\n(60° off-nadir / 30° rasante)", em122_60, C_RED),
     ]
+    lin_gain = float(at_c["footprint_across_m"]) / 0.04
+    area_gain = float(at_c["footprint_area_m2"]) / (0.04 * 0.04)
     y_r = np.arange(len(res_items))
     v_r = [r[1] for r in res_items]
     axD.barh(y_r, v_r, color=[r[2] for r in res_items], edgecolor="black", lw=0.7, height=0.58)
@@ -367,7 +384,7 @@ def plot_canyon_and_sonar(cache_dir: Path, bathy: dict, out_path: Path) -> None:
     axD.set_yticklabels([r[0] for r in res_items], fontsize=8.0)
     axD.invert_yaxis()
     axD.set_xlabel("Ancho de celda / huella transversal de haz (m, escala log)")
-    axD.set_title("D. Salto de Resolución (400× lineal / 160,000× en área)")
+    axD.set_title(f"D. Salto de Resolución ({lin_gain:.0f}× lineal / {area_gain:,.0f}× en área)")
     axD.legend(loc="upper right", fontsize=7.6)
     axD.grid(axis="x", which="both", alpha=0.25)
 
@@ -393,8 +410,8 @@ def plot_seismic(cache_dir: Path, shel: dict, reg: dict, ctrl: dict, basin_df, o
 
     # Panel A (top-left): II.SHEL Nov 15 vs Dec 1 on IDENTICAL amplitude scale
     axA = fig.add_subplot(gs[0, 0])
-    axA.plot(wf["t_nov15"][m15], wf["z_nov15_nms"][m15] + 420, color=C_RED, lw=0.75, label=f"15 Nov ARA San Juan (SNR={shel['snr_2s_z10']:.2f}, Z={shel['z_mad_z10']:.0f}, PGV={shel['pgv_z_nms']:.0f} nm/s)")
-    axA.plot(wf["t_dec01"][m01], wf["z_dec01_nms"][m01] - 240, color=C_BLUE, lw=0.75, label=f"01 Dic Mk 54 ~105 kg TNT (misma escala; SNR={shel['dec01_snr_3c']:.2f})")
+    axA.plot(wf["t_nov15"][m15], wf["z_nov15_nms"][m15] + 420, color=C_RED, lw=0.75, label=f"15 Nov ARA San Juan (SNR 3C={shel['snr_3c_10']:.2f}, Z={shel['z_mad_z10_cal']:.0f}, PGV={shel['pgv_z_nms']:.0f} nm/s)")
+    axA.plot(wf["t_dec01"][m01], wf["z_dec01_nms"][m01] - 240, color=C_BLUE, lw=0.75, label=f"01 Dic Mk 54 ~105 kg TNT (misma escala; SNR 3C={shel['dec01_snr_3c']:.2f})")
     axA.axvline(0, color="#0F172A", ls="--", lw=0.9, alpha=0.65)
     axA.axhline(420, color=C_SLATE, lw=0.4, alpha=0.4)
     axA.axhline(-240, color=C_SLATE, lw=0.4, alpha=0.4)
@@ -402,7 +419,7 @@ def plot_seismic(cache_dir: Path, shel: dict, reg: dict, ctrl: dict, basin_df, o
     axA.set_yticklabels(["01 Dic\nMk 54", "15 Nov\nS-42"], fontweight="bold")
     axA.set_ylim(-550, 980)
     axA.set_xlim(-120, 120)
-    axA.set_xlabel("Segundos desde arribo esperado (15 Nov: 14:58:42.6Z | 01 Dic: 21:11:31Z)")
+    axA.set_xlabel(f"Segundos desde arribo esperado (15 Nov: {shel['peak_utc'][11:]}Z | 01 Dic: 21:11:31Z)")
     axA.set_title("A. Onda T en II.SHEL (Sta. Elena, 5,988 km)")
     axA.legend(loc="upper right", fontsize=7.6)
     axA.text(-116, -490, f"Razón amplitud 15 Nov / 01 Dic (2.5–6.5 Hz): ≥{shel['nov15_to_dec01_amp_lb']:.1f}× (energía ≥{shel['nov15_to_dec01_energy_lb']:.0f}×)", fontsize=7.8, color=C_BLUE, fontweight="bold")
@@ -419,7 +436,7 @@ def plot_seismic(cache_dir: Path, shel: dict, reg: dict, ctrl: dict, basin_df, o
     axB.axvline(0, color="#38BDF8", ls="--", lw=1.0)
     axB.set_xlim(-110, 110)
     axB.set_ylim(1, 15)
-    axB.set_xlabel("Segundos respecto a 14:58:42.6 UTC")
+    axB.set_xlabel(f"Segundos respecto a {shel['peak_utc'][11:]} UTC")
     axB.set_ylabel("Frecuencia (Hz)")
     axB.set_title(f"B. Espectrograma II.SHEL (pico +{shel['peak_spec_snr_db']:.1f} dB @ {shel['peak_spec_freq_hz']:.2f} Hz; V={shel['v_app_kms']:.4f} km/s)")
 
@@ -445,11 +462,11 @@ def plot_seismic(cache_dir: Path, shel: dict, reg: dict, ctrl: dict, basin_df, o
     axC.legend(loc="upper right", fontsize=7.3)
     axC.grid(alpha=0.25)
 
-    # Panel D (middle-right): 8-day negative controls on II.SHEL + Dec 1
+    # Panel D (middle-right): Unified apples-to-apples 1C BHZ (2-9 Hz, 2s RMS, ±90s) 8-day + Dec 1 control
     axD = fig.add_subplot(gs[1, 1])
     mc = shel["multiday_controls"]
-    labels = [f"{d[5:]}\n({w})" for d, w in zip(mc["day"], mc["weekday"])] + ["12-01\n(Mk 54)"]
-    vals = list(mc["snr_2s"].values) + [shel["dec01_snr_3c"]]
+    labels = [f"{d[5:]}\n({w})" for d, w in zip(mc["day"], mc["weekday"])]
+    vals = list(mc["snr_2s"].values)
     cols = [C_RED if "11-15" in l else (C_BLUE if "12-01" in l else "#64748B") for l in labels]
     axD.bar(range(len(labels)), vals, color=cols, edgecolor="black", lw=0.7)
     axD.axhline(3.0, color=C_AMBER, ls="--", lw=1.2, label="Umbral detección (SNR = 3.0)")
@@ -458,8 +475,8 @@ def plot_seismic(cache_dir: Path, shel: dict, reg: dict, ctrl: dict, basin_df, o
     axD.set_xticks(range(len(labels)))
     axD.set_xticklabels(labels, fontsize=7.8)
     axD.set_ylim(0, 11.2)
-    axD.set_ylabel("SNR pico RMS (2–9 Hz)")
-    axD.set_title("D. Control Negativo de 8 Días en II.SHEL + Calibración 01 Dic")
+    axD.set_ylabel("SNR pico 1C BHZ (2–9 Hz, ±90 s)")
+    axD.set_title("D. Control Negativo Unificado en II.SHEL (8 Días + 01 Dic Mk 54)")
     axD.legend(loc="upper right", fontsize=7.8)
     axD.grid(axis="y", alpha=0.25)
 
@@ -543,18 +560,21 @@ def plot_implosion_vs_torpedo(cep: dict, willis: dict, energy: dict, reg: dict, 
     axA.legend(loc="lower left", fontsize=7.2)
     axA.grid(alpha=0.25)
 
-    # Panel B: Joint regional H2 pre-event scan (10:00–13:55 UTC, II.EFI.00 + IU.TRQA.10)
+    # Panel B: Joint regional H2 pre-event scan (10:00–13:55 UTC, II.EFI.00 + IU.TRQA.10, pairwise lag 15–45 s)
     axB = fig.add_subplot(gs[0, 1])
     hrs = reg["h2_scan_hours_utc"]
     jsnr = reg["h2_scan_joint_snr"]
-    axB.plot(hrs, jsnr, color="#334155", lw=1.0, label="Coincidencia conjunta mín(SNR II.EFI.00, IU.TRQA.10) [3.5–5.0 Hz]")
-    axB.axhline(3.5, color=C_AMBER, ls="--", lw=1.3, label="Umbral coincidencia (3.5; Mk 54 ~105 kg TNT alcanzó 3.31 / 4.90)")
+    thr = reg["h2_coinc_threshold"]
+    dec_b = reg["h2_dec01_benchmark"]
+    ev_main = reg["h2_coincident_events"][0] if reg["h2_coincident_events"] else {"efi00_snr": 0.0, "trqa10_snr": 0.0, "joint_snr": 0.0}
+    axB.plot(hrs, jsnr, color="#334155", lw=1.0, label="Coincidencia pareada mín(SNR II.EFI.00, IU.TRQA.10) [retardo 15–45 s]")
+    axB.axhline(thr, color=C_AMBER, ls="--", lw=1.3, label=f"Umbral calibrado ({thr:.1f}; Mk 54 ~105 kg TNT alcanzó {dec_b['joint_snr']:.2f})")
     axB.axvline(10.3167, color=C_TEAL, ls="-.", lw=1.1, label="Última llamada voz (10:19Z) / último logon Iridium (11:36Z)")
     axB.axvline(11.60, color=C_TEAL, ls=":", lw=1.1)
     axB.axvline(13.8514, color=C_RED, ls="-", lw=1.5, alpha=0.8)
     axB.annotate(
-        "Único evento en 4 horas:\nImplosión 13:51 UTC\n(II.EFI 5.53, IU.TRQA 7.83)",
-        xy=(13.85, 5.53),
+        f"Único evento en 4 horas:\nImplosión 13:51 UTC\n(II.EFI {ev_main['efi00_snr']:.2f}, IU.TRQA {ev_main['trqa10_snr']:.2f})",
+        xy=(13.85, ev_main["joint_snr"]),
         xytext=(12.22, 4.35),
         fontsize=7.9,
         fontweight="bold",
@@ -562,7 +582,14 @@ def plot_implosion_vs_torpedo(cep: dict, willis: dict, energy: dict, reg: dict, 
         bbox=dict(boxstyle="round,pad=0.3", fc="#FEF2F2", ec=C_RED),
         arrowprops=dict(arrowstyle="->", color=C_RED, lw=1.2),
     )
-    axB.text(10.42, 4.15, "CERO detecciones previas\nentre 10:00 y 13:50 UTC\n(falsea torpedo ≥100 kg TNT previo)", fontsize=7.9, color="#1E293B", bbox=dict(boxstyle="round,pad=0.3", fc="#F8FAFC", ec="#94A3B8"))
+    axB.text(
+        10.42,
+        4.15,
+        f"CERO detecciones previas\nentre 10:00 y 13:50 UTC\n(máx {reg['h2_max_pre1350_joint_snr']:.2f} < Mk 54 {dec_b['joint_snr']:.2f})",
+        fontsize=7.9,
+        color="#1E293B",
+        bbox=dict(boxstyle="round,pad=0.3", fc="#F8FAFC", ec="#94A3B8"),
+    )
     axB.set_xlim(10.0, 14.0)
     axB.set_ylim(0.5, 7.2)
     axB.set_xlabel("Hora de origen hipotética el 15 Nov 2017 (UTC)")
