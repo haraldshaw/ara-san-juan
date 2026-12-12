@@ -64,6 +64,8 @@ def _sanitize_json(obj: Any) -> Any:
         return {str(k): _sanitize_json(v) for k, v in obj.items()}
     if isinstance(obj, (list, tuple)):
         return [_sanitize_json(v) for v in obj]
+    if isinstance(obj, (np.bool_, bool)):
+        return bool(obj)
     if isinstance(obj, (np.integer,)):
         return int(obj)
     if isinstance(obj, (np.floating, float)):
@@ -106,15 +108,25 @@ def sonify_seismic_to_wav(
     arr = np.asarray(signal, dtype=np.float64)
     if arr.ndim != 1 or arr.size < 16 or not np.all(np.isfinite(arr)):
         raise ValueError("Input waveform must be a finite 1D array with >= 16 samples")
-    if fs <= 0.0 or speedup <= 0.0 or target_fs <= 0:
-        raise ValueError("fs, speedup, and target_fs must be positive")
+    if not (
+        math.isfinite(fs)
+        and math.isfinite(speedup)
+        and math.isfinite(target_peak)
+        and math.isfinite(fade_s)
+    ):
+        raise ValueError("fs, speedup, target_peak, and fade_s must be finite")
+    if fs <= 0.0 or speedup <= 0.0 or target_fs <= 0 or fade_s < 0.0:
+        raise ValueError("fs, speedup, and target_fs must be positive (fade_s >= 0)")
     if not (0.0 < target_peak <= 1.0):
         raise ValueError("target_peak must lie in (0, 1]")
 
     # Remove residual DC offset before resampling
     arr = arr - float(np.mean(arr))
     effective_fs = fs * speedup
-    ratio = Fraction(int(target_fs), int(round(effective_fs))).limit_denominator(1000)
+    eff_int = int(round(effective_fs))
+    if eff_int < 1:
+        raise ValueError(f"Effective sample rate fs*speedup={effective_fs} must round to >= 1 Hz")
+    ratio = Fraction(int(target_fs), eff_int).limit_denominator(1000)
     audio = resample_poly(arr, ratio.numerator, ratio.denominator).astype(np.float64)
 
     # Apply gentle raised-cosine edge fades so browser playback never clicks
@@ -181,6 +193,10 @@ def clip_segment_to_box(
     x0: float, y0: float, x1: float, y1: float, half_box: float
 ) -> tuple[float, float, float, float] | None:
     """Liang-Barsky exact clipping of a 2D line segment to [-half_box, +half_box]^2."""
+    if not all(math.isfinite(v) for v in (x0, y0, x1, y1, half_box)):
+        raise ValueError("Coordinates and half_box must be finite")
+    if half_box < 0.0:
+        raise ValueError("half_box must be non-negative")
     dx = x1 - x0
     dy = y1 - y0
     t0, t1 = 0.0, 1.0
@@ -290,6 +306,13 @@ def _export_sofar_corridors(cache_bathy: Path, basin_df: pd.DataFrame) -> dict[s
 def _export_regional_bathy_grid(cache_bathy: Path, nx_target: int = 84, ny_target: int = 88) -> dict[str, Any]:
     """Export downsampled GMRT continental-slope bathymetry grid for interactive map rendering."""
     lons, lats, z = bathymetry.load_gmrt_grid(cache_bathy / "gmrt_regional_topo.nc")
+    # Trim all-NaN outer border rows/columns so map canvas edges have clean bathymetry
+    valid_rows = np.where(np.any(np.isfinite(z), axis=1))[0]
+    valid_cols = np.where(np.any(np.isfinite(z), axis=0))[0]
+    if valid_rows.size > 0 and valid_cols.size > 0:
+        lats = lats[valid_rows[0] : valid_rows[-1] + 1]
+        lons = lons[valid_cols[0] : valid_cols[-1] + 1]
+        z = z[valid_rows[0] : valid_rows[-1] + 1, valid_cols[0] : valid_cols[-1] + 1]
     iy = np.linspace(0, len(lats) - 1, ny_target, dtype=int)
     ix = np.linspace(0, len(lons) - 1, nx_target, dtype=int)
     sub_z = z[np.ix_(iy, ix)]
@@ -665,8 +688,8 @@ def export_web_bundle(
                 "peak_spec_freq_hz": _clean_float(shel["peak_spec_freq_hz"], 2),
                 "peak_spec_snr_db": _clean_float(shel["peak_spec_snr_db"], 1),
                 "dec01_snr_3c": _clean_float(shel["dec01_snr_3c"], 2),
-                "nov15_to_dec01_amp_lb": _clean_float(shel["nov15_to_dec01_amp_lb"], 1),
-                "nov15_to_dec01_energy_lb": _clean_float(shel["nov15_to_dec01_energy_lb"], 0),
+                "nov15_to_dec01_amp_lb": _clean_float(shel["nov15_to_dec01_amp_lb"], 2),
+                "nov15_to_dec01_energy_lb": _clean_float(shel["nov15_to_dec01_energy_lb"], 1),
                 "controls": shel_controls,
             },
             "trqa": {

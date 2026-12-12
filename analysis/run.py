@@ -146,15 +146,16 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--no-web",
         action="store_true",
-        help="Skip regenerating docs/data.json and docs/audio/*.wav for the interactive web app.",
+        help="Skip regenerating docs/data.json, docs/data.js, and docs/audio/*.wav.",
     )
     args = parser.parse_args(argv)
 
+    total_steps = 6 if args.no_web else 7
     cache_root = Path(os.getenv("ARSJ_CACHE", str(ROOT / "cache"))).resolve()
     RESULTS.mkdir(parents=True, exist_ok=True)
     FIGURES.mkdir(parents=True, exist_ok=True)
 
-    print("1/7 Fetching & validating public datasets...", flush=True)
+    print(f"1/{total_steps} Fetching & validating public datasets...", flush=True)
     files = fetch.prepare_all(cache_root=cache_root)
     manifest_path = RESULTS / "sources.sha256"
     if args.verify:
@@ -178,7 +179,7 @@ def main(argv: list[str] | None = None) -> None:
     else:
         write_source_manifest(files, cache_root, manifest_path)
 
-    print("2/7 Running WGS84 kinematics & position reconciliation...", flush=True)
+    print(f"2/{total_steps} Running WGS84 kinematics & position reconciliation...", flush=True)
     pos_df = kinematics.build_positions_table()
     dr_sens = kinematics.dead_reckoning_sensitivity()
     dr5 = kinematics.propagate_two_leg_dr(
@@ -186,18 +187,18 @@ def main(argv: list[str] | None = None) -> None:
     )
     pos_df.to_csv(RESULTS / "positions.csv", index=False, float_format="%.5f")
 
-    print("3/7 Running dual-reanalysis storm verification (ERA5 vs CAWCR)...", flush=True)
+    print(f"3/{total_steps} Running dual-reanalysis storm verification (ERA5 vs CAWCR)...", flush=True)
     storm = weather.analyze_storm(cache_root / "bathymetry")
     storm["hourly"].to_csv(RESULTS / "storm_nov2017.csv", index=False, float_format="%.4f")
 
-    print("4/7 Running NCEI EM122 canyon morphology, 3D sonar shadows & SOFAR profiles...", flush=True)
+    print(f"4/{total_steps} Running NCEI EM122 canyon morphology, 3D sonar shadows & SOFAR profiles...", flush=True)
     bathy = bathymetry.analyze_canyon_and_sonar(cache_root / "bathymetry")
     basin_df = bathymetry.analyze_basin_profiles(cache_root / "bathymetry")
     bathy["shadow_curves"].to_csv(RESULTS / "canyon_sonar.csv", index=False, float_format="%.4f")
     bathy["atlantis_passes"].to_csv(RESULTS / "atlantis_passes.csv", index=False, float_format="%.4f")
     basin_df.to_csv(RESULTS / "sofar_profiles.csv", index=False, float_format="%.4f")
 
-    print("5/7 Running open-seismic waveform processing & implosion vs explosion physics...", flush=True)
+    print(f"5/{total_steps} Running open-seismic waveform processing & implosion vs explosion physics...", flush=True)
     shel = seismic.analyze_shel_tphase(cache_root / "seismic")
     reg = seismic.analyze_regional_body_waves_and_h2(cache_root / "seismic")
     ctrl = seismic.analyze_negative_controls_and_catalog(cache_root / "seismic")
@@ -212,7 +213,7 @@ def main(argv: list[str] | None = None) -> None:
     hyp_df = build_hypotheses_matrix(cep, reg, shel, storm, bathy, pos_df, dr5)
     hyp_df.to_csv(RESULTS / "hypotheses_matrix.csv", index=False)
 
-    print("6/7 Rendering all five publication plates...", flush=True)
+    print(f"6/{total_steps} Rendering all five publication plates...", flush=True)
     figures.plot_kinematics(cache_root, pos_df, dr_sens, FIGURES / "sanjuan-kinematics.png")
     figures.plot_storm(storm, FIGURES / "sanjuan-storm.png")
     figures.plot_canyon_and_sonar(cache_root, bathy, FIGURES / "sanjuan-canyon-sonar.png")
@@ -220,7 +221,7 @@ def main(argv: list[str] | None = None) -> None:
     figures.plot_implosion_vs_torpedo(cep, willis, energy, reg, FIGURES / "sanjuan-implosion-vs-torpedo.png")
 
     if not args.no_web:
-        print("7/7 Exporting interactive web bundle (docs/data.json + sonified WAVs)...", flush=True)
+        print(f"7/{total_steps} Exporting interactive web bundle (docs/data.json + data.js + sonified WAVs)...", flush=True)
         web_info = web_export.export_web_bundle(
             docs_dir=DOCS,
             cache_root=cache_root,
@@ -241,14 +242,16 @@ def main(argv: list[str] | None = None) -> None:
         )
         print(
             f"Web export: docs/data.json ({web_info['data_json_bytes']:,} B) + "
+            f"docs/data.js ({web_info['data_js_bytes']:,} B) + "
             f"{len(web_info['audio_files'])} real seismic WAV clips.",
             flush=True,
         )
 
+    bundle_tail = "" if args.no_web else ", and web bundle"
     if args.verify:
-        print("Done! Verified sources.sha256 and rebuilt 5 plates, 8 CSV tables, and web bundle.", flush=True)
+        print(f"Done! Verified sources.sha256 and rebuilt 5 plates, 8 CSV tables{bundle_tail}.", flush=True)
     else:
-        print("Done! Rebuilt 5 plates, 8 CSV tables, web bundle, and sources.sha256.", flush=True)
+        print(f"Done! Rebuilt 5 plates, 8 CSV tables{bundle_tail}, and sources.sha256.", flush=True)
 
 
 if __name__ == "__main__":

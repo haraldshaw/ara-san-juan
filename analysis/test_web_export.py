@@ -1,8 +1,9 @@
-"""Unit tests for analysis.web_export (deterministic seismic WAV sonification & JSON export)."""
+"""Unit and regression tests for analysis.web_export and the docs/ bilingual web explorer."""
 
 from __future__ import annotations
 
 import json
+import re
 import tempfile
 import unittest
 import wave
@@ -18,7 +19,7 @@ class TestWebExport(unittest.TestCase):
         fs = 40.0
         duration_real_s = 120.0
         t = np.arange(int(fs * duration_real_s)) / fs
-        # Synthetic 4.0 Hz burst inside low-level noise; 40x speedup maps 4.0 Hz -> 160 Hz
+        # Synthetic 4.0 Hz burst; 40x speedup maps 4.0 Hz -> 160 Hz
         env = np.exp(-0.5 * ((t - 60.0) / 6.0) ** 2)
         sig_strong = env * np.sin(2.0 * np.pi * 4.0 * t)
         sig_weak = 0.25 * sig_strong
@@ -38,7 +39,6 @@ class TestWebExport(unittest.TestCase):
                 gain_scale=float(meta_a["gain_scale"]),
             )
 
-            # Verify valid WAV container headers & exact duration (120 s / 40 = 3.0 s)
             with wave.open(str(wav_a), "rb") as wf:
                 self.assertEqual(wf.getnchannels(), 1)
                 self.assertEqual(wf.getsampwidth(), 2)
@@ -48,24 +48,21 @@ class TestWebExport(unittest.TestCase):
             with wave.open(str(wav_b), "rb") as wf:
                 pcm_b = np.frombuffer(wf.readframes(wf.getnframes()), dtype="<i2")
 
-            # Paired gain must preserve exact 4:1 relative amplitude ratio
             peak_ratio = float(np.max(np.abs(pcm_a))) / max(1.0, float(np.max(np.abs(pcm_b))))
             self.assertAlmostEqual(peak_ratio, 4.0, delta=0.05)
 
-            # Dominant frequency of 40x sped-up 4.0 Hz wave must be ~160 Hz
             freqs = np.fft.rfftfreq(len(pcm_a), d=1.0 / 8000.0)
             spec = np.abs(np.fft.rfft(pcm_a.astype(float)))
             dom_hz = float(freqs[int(np.argmax(spec))])
             self.assertAlmostEqual(dom_hz, 160.0, delta=2.0)
 
-            # Deterministic bytes on identical second run
             wav_a2 = Path(td) / "a2.wav"
             web_export.sonify_seismic_to_wav(
                 sig_strong, fs, wav_a2, speedup=40.0, target_fs=8000, target_peak=0.88
             )
             self.assertEqual(wav_a.read_bytes(), wav_a2.read_bytes())
 
-    def test_sonify_rejects_invalid_inputs(self) -> None:
+    def test_sonify_rejects_invalid_and_degenerate_inputs(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             out = Path(td) / "bad.wav"
             with self.assertRaises(ValueError):
@@ -74,14 +71,25 @@ class TestWebExport(unittest.TestCase):
                 web_export.sonify_seismic_to_wav(np.zeros(40), -1.0, out)
             with self.assertRaises(ValueError):
                 web_export.sonify_seismic_to_wav(np.zeros(40), 40.0, out, gain_scale=0.0)
+            # Regression tests for audit edge cases (must raise ValueError, never ZeroDivision/Overflow)
+            with self.assertRaises(ValueError):
+                web_export.sonify_seismic_to_wav(np.ones(32), 0.01, out, speedup=1.0)
+            with self.assertRaises(ValueError):
+                web_export.sonify_seismic_to_wav(np.ones(64), float("inf"), out)
+            with self.assertRaises(ValueError):
+                web_export.sonify_seismic_to_wav(np.ones(64), 40.0, out, speedup=float("nan"))
+            with self.assertRaises(ValueError):
+                web_export.sonify_seismic_to_wav(np.ones(64), 40.0, out, fade_s=-0.1)
 
-    def test_sanitize_json_enforces_strict_rfc8259(self) -> None:
+    def test_sanitize_json_enforces_strict_rfc8259_and_numpy_bool(self) -> None:
         raw = {
             "ok": np.float64(3.14),
             "nan": float("nan"),
             "inf": float("inf"),
             "arr": np.array([1.0, np.nan, -np.inf]),
             "int": np.int64(42),
+            "flag_t": np.bool_(True),
+            "flag_f": np.bool_(False),
         }
         clean = web_export._sanitize_json(raw)
         encoded = json.dumps(clean, allow_nan=False)
@@ -91,9 +99,10 @@ class TestWebExport(unittest.TestCase):
         self.assertIsNone(parsed["inf"])
         self.assertEqual(parsed["arr"], [1.0, None, None])
         self.assertEqual(parsed["int"], 42)
+        self.assertIs(parsed["flag_t"], True)
+        self.assertIs(parsed["flag_f"], False)
 
-    def test_clip_segment_to_box_keeps_long_crossing_segments(self) -> None:
-        # Regression test: AT39-02C lines have both endpoints far outside ±3000 m yet pass 85 m from origin
+    def test_clip_segment_to_box_keeps_long_crossing_segments_and_rejects_nan(self) -> None:
         clipped = web_export.clip_segment_to_box(-10000.0, 85.4, 10000.0, 85.4, 3000.0)
         self.assertIsNotNone(clipped)
         assert clipped is not None
@@ -101,41 +110,84 @@ class TestWebExport(unittest.TestCase):
         self.assertAlmostEqual(clipped[1], 85.4)
         self.assertAlmostEqual(clipped[2], 3000.0)
         self.assertAlmostEqual(clipped[3], 85.4)
-        # Segment completely outside box returns None
         self.assertIsNone(web_export.clip_segment_to_box(-5000.0, 4000.0, 5000.0, 4000.0, 3000.0))
+        with self.assertRaises(ValueError):
+            web_export.clip_segment_to_box(float("nan"), 0.0, 1.0, 0.0, 10.0)
+        with self.assertRaises(ValueError):
+            web_export.clip_segment_to_box(0.0, 0.0, 1.0, 0.0, -5.0)
 
-    def test_docs_frontend_and_bundle_contract(self) -> None:
-        """Verify docs/ HTML, JS, i18n keys, data.json/data.js parity, and WAV files."""
-        import re
-
+    def test_docs_frontend_i18n_timestamps_and_bundle_contract(self) -> None:
+        """Strict audit of docs/ HTML, JS, bounded I18N.es/en keys, timestamps, paired WAV gain."""
         docs_dir = Path(__file__).resolve().parent.parent / "docs"
         html = (docs_dir / "index.html").read_text(encoding="utf-8")
         js = (docs_dir / "app.js").read_text(encoding="utf-8")
 
+        # 1. DOM ID contract
         ids_in_html = set(re.findall(r'id="([^"]+)"', html))
         ids_in_js = set(re.findall(r'getElementById\("([^"]+)"\)', js))
         self.assertEqual(ids_in_js - ids_in_html, set(), "JS references missing HTML IDs")
 
-        # Every data-i18n key in HTML must exist in BOTH Spanish and English dictionaries
-        i18n_keys = set(re.findall(r'data-i18n="([^"]+)"', html))
-        en_split = js.split("\n    en: {", 1)
-        self.assertEqual(len(en_split), 2, "Expected both es and en sections in I18N")
-        es_block, en_block = en_split[0], en_split[1]
-        for key in i18n_keys:
-            self.assertRegex(es_block, rf"\b{re.escape(key)}\s*:", f"Missing ES key: {key}")
-            self.assertRegex(en_block, rf"\b{re.escape(key)}\s*:", f"Missing EN key: {key}")
+        # 2. Strictly bounded I18N.es and I18N.en blocks
+        m_i18n = re.search(
+            r"const I18N = \{\n    es: \{(.*?)\n    \},\n    en: \{(.*?)\n    \},\n  \};",
+            js,
+            flags=re.S,
+        )
+        self.assertIsNotNone(m_i18n, "Could not locate bounded I18N.es and I18N.en blocks")
+        assert m_i18n is not None
+        es_block, en_block = m_i18n.group(1), m_i18n.group(2)
 
-        # Strict JSON & data.js parity + valid WAV files
+        es_keys = set(re.findall(r"^\s{6}([a-zA-Z0-9_]+):", es_block, flags=re.M))
+        en_keys = set(re.findall(r"^\s{6}([a-zA-Z0-9_]+):", en_block, flags=re.M))
+        used_keys = set(re.findall(r'data-i18n="([^"]+)"', html)) | set(
+            re.findall(r'\bt\("([a-zA-Z0-9_]+)"\)', js)
+        )
+
+        # Every HTML data-i18n and JS t(...) key must exist in BOTH ES and EN
+        self.assertEqual(used_keys - es_keys, set(), "Missing keys in I18N.es")
+        self.assertEqual(used_keys - en_keys, set(), "Missing keys in I18N.en")
+
+        # No stale unused scalar keys (excluding structured arrays myths / hypotheses_en)
+        extra_es = es_keys - used_keys - {"myths"}
+        extra_en = en_keys - used_keys - {"myths", "hypotheses_en"}
+        self.assertEqual(extra_es, set(), f"Unused keys in I18N.es: {extra_es}")
+        self.assertEqual(extra_en, set(), f"Unused keys in I18N.en: {extra_en}")
+
+        # 3. Pointer/touch support on canvases and HTML escaping helper present
+        self.assertIn('addEventListener("pointerdown"', js)
+        self.assertIn("function escapeHtml(", js)
+
+        # 4. Strict JSON, data.js parity, paired WAV gain, clean regional edges, & timestamp sync
         data_json_text = (docs_dir / "data.json").read_text(encoding="utf-8")
         data = json.loads(data_json_text)
         data_js_text = (docs_dir / "data.js").read_text(encoding="utf-8")
         self.assertEqual(data_js_text, f"window.ARSJ_DATA = {data_json_text};\n")
-        for clip in data["seismic"]["audio"].values():
+
+        # Regression: IU.TRQA Nov 15 timestamp (13:53:14.4) & II.SHEL (14:58:42.7) must match data.json
+        trqa_time = data["seismic"]["trqa"]["nov15_peak_utc"].split("T")[1] + " UTC"
+        self.assertEqual(trqa_time, "13:53:14.4 UTC")
+        self.assertIn(trqa_time, html)
+        self.assertNotIn("13:53:09", html)
+        self.assertNotIn("13:53:09", js)
+        self.assertIn("14:58:42.7 UTC", html)
+        self.assertNotIn("621 ms", html)
+
+        # Regression: no all-null edge row in regional bathymetry grid
+        z_rows = data["kinematics"]["regional_bathy"]["z_m"]
+        self.assertTrue(any(v is not None for v in z_rows[0]))
+        self.assertTrue(any(v is not None for v in z_rows[-1]))
+
+        # Exact paired gain_scale per station + valid WAV files
+        audio = data["seismic"]["audio"]
+        self.assertEqual(audio["shel_nov15"]["gain_scale"], audio["shel_dec01"]["gain_scale"])
+        self.assertEqual(audio["trqa_nov15"]["gain_scale"], audio["trqa_dec01"]["gain_scale"])
+        for clip in audio.values():
             wav_path = docs_dir / clip["file"]
             self.assertTrue(wav_path.is_file(), f"Missing WAV: {wav_path}")
             with wave.open(str(wav_path), "rb") as wf:
                 self.assertEqual(wf.getnchannels(), 1)
                 self.assertEqual(wf.getsampwidth(), 2)
+                self.assertEqual(wf.getframerate(), 8000)
                 self.assertGreater(wf.getnframes(), 1000)
 
 

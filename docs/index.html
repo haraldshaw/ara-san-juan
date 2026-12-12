@@ -97,7 +97,7 @@
             <div class="audio-pair">
               <div class="audio-card">
                 <div class="audio-card-top">
-                  <strong data-i18n="clip_shel_15_title">15 Nov 2017 · Implosión (14:58:42 UTC)</strong>
+                  <strong id="title-shel-15" data-i18n="clip_shel_15_title">15 Nov 2017 · Implosión (14:58:42.7 UTC)</strong>
                   <button type="button" class="btn btn-play" data-audio-key="shel_nov15">▶ Escuchar</button>
                 </div>
                 <div class="audio-meta" id="shel-15-stats"></div>
@@ -134,7 +134,7 @@
             <div class="audio-pair">
               <div class="audio-card">
                 <div class="audio-card-top">
-                  <strong data-i18n="clip_trqa_15_title">15 Nov 2017 · Implosión (13:53:09 UTC)</strong>
+                  <strong id="title-trqa-15" data-i18n="clip_trqa_15_title">15 Nov 2017 · Implosión (13:53:14.4 UTC)</strong>
                   <button type="button" class="btn btn-play" data-audio-key="trqa_nov15">▶ Escuchar</button>
                 </div>
                 <div class="audio-meta" id="trqa-15-stats"></div>
@@ -213,7 +213,7 @@
             <div class="control-bar">
               <div class="control-header">
                 <label for="slider-torp-depth" data-i18n="slider_torp_label">Profundidad hipotética torpedo Spearfish (~450 kg TNT eq.)</label>
-                <span class="control-val" id="val-torp-depth">40 m → 621 ms</span>
+                <span class="control-val" id="val-torp-depth">40 m → 620 ms</span>
               </div>
               <input type="range" id="slider-torp-depth" min="20" max="300" step="5" value="40">
             </div>
@@ -253,7 +253,7 @@
               </div>
               <div class="readout-box">
                 <div class="readout-k" data-i18n="ro_torp_k">Torpedo Spearfish</div>
-                <div class="readout-v" id="ro-torp-v" style="color:var(--rose);">621 ms</div>
+                <div class="readout-v" id="ro-torp-v" style="color:var(--rose);">620 ms</div>
               </div>
             </div>
 
@@ -489,7 +489,7 @@
         <div>
           <h3 data-i18n="footer_repro_title">Reproducí cada gráfico y audio en tu máquina</h3>
           <p style="margin:0.25rem 0 0.5rem;" data-i18n="footer_repro_desc"></p>
-          <code class="code-cmd">python analysis/run.py --verify</code>
+          <code class="code-cmd">.venv/bin/python analysis/run.py --verify</code>
           <div class="btn-row" style="margin-top:0.85rem;">
             <a class="btn" href="data.json" target="_blank" rel="noopener" data-i18n="btn_raw_json">Descargar data.json</a>
             <a class="btn" href="audio/shel_nov15_implosion.wav" download data-i18n="btn_raw_wav">Descargar WAV Santa Elena</a>
