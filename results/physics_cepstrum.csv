@@ -1,0 +1,10 @@
+arrival_id,station,path,emission_angle_deg,nov15_obs_ms,nov15_doublet_pred_ms,nov15_doublet_resid_ms,nov15_iso_resid_ms,dec01_obs_ms
+5,H10N,Talud sudamericano (refr. Dall'Osto),20.0000,352.0000,353.5223,-1.5223,18.4444,454.0000
+8,H10N,Talud sudamericano (sector N),27.0000,354.0000,352.5388,1.4612,20.4444,454.0000
+3,H10N,Islas Trindade y Martim Vaz,55.0000,346.0000,345.4935,0.5065,12.4444,454.0000
+1,H10N,Trayectoria directa HA10 (Ascensión),60.0000,345.0000,343.7950,1.2050,11.4444,454.0000
+2,H10N,Monte submarino E de Elevación Río Grande,66.0000,340.0000,341.6214,-1.6214,6.4444,454.0000
+14,H10N,Islas Georgias del Sur (W2),126.0000,314.0000,317.3830,-3.3830,-19.5556,454.0000
+13,H10N,Islas Georgias del Sur (W1),127.0000,319.0000,317.0257,1.9743,-14.5556,
+12,H10N,Black Rock (W de Georgias del Sur),130.0000,317.0000,315.9780,1.0220,-16.5556,454.0000
+1b,H04S,Trayectoria directa HA04 (Crozet),134.0000,315.0000,314.6423,0.3577,-18.5556,454.0000
