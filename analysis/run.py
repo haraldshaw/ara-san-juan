@@ -243,6 +243,7 @@ def main(argv: list[str] | None = None) -> None:
         print(
             f"Web export: docs/data.json ({web_info['data_json_bytes']:,} B) + "
             f"docs/data.js ({web_info['data_js_bytes']:,} B) + "
+            f"docs/og-preview.png ({web_info['og_preview_bytes']:,} B) + "
             f"{len(web_info['audio_files'])} real seismic WAV clips.",
             flush=True,
         )

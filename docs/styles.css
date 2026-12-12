@@ -781,6 +781,103 @@ tr:last-child td {
   display: inline-block;
 }
 
+/* Timeline */
+.timeline {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+
+.tl-item {
+  position: relative;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--cyan);
+  border-radius: var(--radius-sm);
+  padding: 0.9rem 1.05rem;
+}
+
+.tl-item.amber {
+  border-left-color: var(--amber);
+}
+.tl-item.rose {
+  border-left-color: var(--rose);
+  background: linear-gradient(135deg, rgba(251, 113, 133, 0.08), var(--bg-card) 65%);
+}
+.tl-item.emerald {
+  grid-column: 1 / -1;
+  border-left-color: var(--emerald);
+  background: linear-gradient(135deg, rgba(52, 211, 153, 0.08), var(--bg-card) 65%);
+}
+.tl-item.gap {
+  grid-column: 1 / -1;
+  border-left-color: var(--gold);
+  background: rgba(251, 191, 36, 0.06);
+  border-style: dashed;
+  border-left-style: solid;
+}
+
+.tl-time {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--cyan);
+  margin-bottom: 0.25rem;
+}
+.tl-item.amber .tl-time { color: #fdba74; }
+.tl-item.rose .tl-time { color: var(--rose); }
+.tl-item.emerald .tl-time { color: var(--emerald); }
+.tl-item.gap .tl-time { color: var(--gold); }
+
+.tl-title {
+  font-size: 0.95rem;
+  font-weight: 650;
+  color: #ffffff;
+  margin-bottom: 0.25rem;
+}
+
+.tl-desc {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+.tl-src {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-soft);
+  margin-top: 0.35rem;
+}
+
+/* Data limits grid */
+.limits-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  margin-top: 0.8rem;
+}
+
+.limit-card {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 1rem 1.1rem;
+}
+
+.limit-title {
+  font-size: 0.92rem;
+  font-weight: 650;
+  color: #ffffff;
+  margin-bottom: 0.35rem;
+}
+
+.limit-body {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  margin: 0;
+}
+
 /* Error fallback */
 .load-error {
   margin: 2rem auto;
@@ -800,6 +897,8 @@ tr:last-child td {
   .kpi-grid,
   .grid-2,
   .grid-2-wide,
+  .timeline,
+  .limits-grid,
   .myth-grid,
   .footer-grid {
     grid-template-columns: 1fr;

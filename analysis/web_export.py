@@ -14,6 +14,11 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib.patches import FancyBboxPatch
 import numpy as np
 import pandas as pd
 from scipy.signal import resample_poly
@@ -408,6 +413,148 @@ def _export_canyon_bathy_grid(bathy: dict, half_m: float = 3000.0, target_n: int
             for row in sub_z
         ],
     }
+
+
+def render_og_preview(
+    out_png: Path,
+    *,
+    t_shel: np.ndarray,
+    z_shel: np.ndarray,
+    cep_sep_m: float,
+    cep_sep_se_m: float,
+    shel_dist_km: float,
+    shel_snr_1c: float,
+    atlantis_closest_m: float,
+    source_count: int,
+) -> int:
+    """Render an exact 1200x630 OpenGraph social preview card directly from live metrics."""
+    fig = plt.figure(figsize=(12.0, 6.3), dpi=100, facecolor="#07111c")
+    ax_bg = fig.add_axes([0.0, 0.0, 1.0, 1.0], facecolor="#07111c")
+    ax_bg.set_xlim(0, 1200)
+    ax_bg.set_ylim(0, 630)
+    ax_bg.axis("off")
+
+    # Subtle top accent bar and card frame
+    ax_bg.add_patch(plt.Rectangle((0, 622), 1200, 8, facecolor="#38bdf8", edgecolor="none"))
+    ax_bg.add_patch(
+        FancyBboxPatch(
+            (38, 34),
+            1124,
+            558,
+            boxstyle="round,pad=0,rounding_size=18",
+            facecolor="#0c1a2a",
+            edgecolor="#213a54",
+            linewidth=1.5,
+        )
+    )
+
+    # Eyebrow, main headline, subtitle
+    ax_bg.text(
+        76,
+        548,
+        "OPEN-DATA FORENSIC GEOPHYSICS  ·  15 NOV 2017  ·  45°56'59\"S, 59°46'22\"W",
+        color="#38bdf8",
+        fontsize=11.5,
+        fontfamily="monospace",
+        fontweight="bold",
+    )
+    ax_bg.text(
+        76,
+        482,
+        "ARA San Juan (S-42)",
+        color="#eef4fa",
+        fontsize=40,
+        fontfamily="serif",
+        fontweight="bold",
+    )
+    ax_bg.text(
+        76,
+        440,
+        "Reconstrucción sísmica, batimétrica y acústica abierta · Implosión vs. Torpedo",
+        color="#9eb3c8",
+        fontsize=15.5,
+        fontfamily="sans-serif",
+    )
+
+    # 3 KPI stat boxes aligned exactly to the waveform frame (x=78..1122)
+    kpis = [
+        (
+            78,
+            f"{cep_sep_m:.2f} ± {cep_sep_se_m:.2f} m",
+            "Doble colapso del casco (p = 1.3×10⁻⁶)",
+            "#38bdf8",
+        ),
+        (
+            433,
+            f"{shel_dist_km:,.0f} km",
+            f"Señal inédita Santa Elena (SNR {shel_snr_1c:.2f}×)",
+            "#34d399",
+        ),
+        (
+            788,
+            f"{atlantis_closest_m:.1f} m",
+            "Sobrevuelo R/V Atlantis (AT39-02C)",
+            "#f97316",
+        ),
+    ]
+    for x0, val, lbl, col in kpis:
+        ax_bg.add_patch(
+            FancyBboxPatch(
+                (x0, 314),
+                334,
+                96,
+                boxstyle="round,pad=0,rounding_size=12",
+                facecolor="#102133",
+                edgecolor="#264361",
+                linewidth=1.2,
+            )
+        )
+        ax_bg.text(
+            x0 + 18, 366, val, color=col, fontsize=23, fontfamily="monospace", fontweight="bold"
+        )
+        ax_bg.text(x0 + 18, 334, lbl, color="#c2d4e6", fontsize=10.0, fontfamily="sans-serif")
+
+    # Embedded real II.SHEL St. Helena waveform plot (5,988 km)
+    ax_wf = fig.add_axes([0.065, 0.145, 0.87, 0.305], facecolor="#060f19")
+    mask = (t_shel >= -75.0) & (t_shel <= 75.0)
+    ts = t_shel[mask]
+    zs = z_shel[mask]
+    ymax = max(1.0, float(np.max(np.abs(zs))) * 1.15)
+    ax_wf.axvspan(-10.0, 14.0, color="#34d399", alpha=0.10)
+    ax_wf.axhline(0.0, color="#264361", linewidth=0.8)
+    ax_wf.plot(ts, zs, color="#34d399", linewidth=1.05)
+    ax_wf.set_xlim(-75.0, 75.0)
+    ax_wf.set_ylim(-ymax, ymax)
+    ax_wf.set_xticks([])
+    ax_wf.set_yticks([])
+    for sp in ax_wf.spines.values():
+        sp.set_color("#213a54")
+        sp.set_linewidth(1.1)
+    ax_wf.text(
+        0.015,
+        0.84,
+        "EarthScope / IRIS  II.SHEL (St. Helena Island, 5,987.8 km) · 15 Nov 2017 14:58:42.7 UTC · 2–9 Hz",
+        transform=ax_wf.transAxes,
+        color="#9eb3c8",
+        fontsize=10,
+        fontfamily="monospace",
+        fontweight="bold",
+    )
+
+    # Bottom provenance strip
+    ax_bg.text(
+        76,
+        54,
+        f"ES / EN Interactive Explorer  ·  Real 40× Seismic Audio  ·  {source_count} SHA-256 Verified Open Sources",
+        color="#758da6",
+        fontsize=11,
+        fontfamily="monospace",
+    )
+
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_png, dpi=100, facecolor="#07111c")
+    plt.close(fig)
+    return int(out_png.stat().st_size)
 
 
 def export_web_bundle(
@@ -872,9 +1019,23 @@ def export_web_bundle(
     # zero blank flash on GitHub Pages AND works offline when opened via file://
     out_js = docs_dir / "data.js"
     out_js.write_text(f"window.ARSJ_DATA = {json_text};\n", encoding="utf-8")
+
+    atc_row = next(r for r in atlantis_rows if r["survey_id"] == "AT39-02C")
+    og_bytes = render_og_preview(
+        docs_dir / "og-preview.png",
+        t_shel=t_shel_15,
+        z_shel=z_shel_15,
+        cep_sep_m=float(cep["doublet_sep_m"]),
+        cep_sep_se_m=float(cep["doublet_sep_se_m"]),
+        shel_dist_km=float(shel["dist_km"]),
+        shel_snr_1c=float(shel["snr_1c_nov15_ctrl_metric"]),
+        atlantis_closest_m=float(atc_row["closest_approach_m"]),
+        source_count=manifest_count,
+    )
     return {
         "data_json_bytes": int(out_json.stat().st_size),
         "data_js_bytes": int(out_js.stat().st_size),
+        "og_preview_bytes": og_bytes,
         "audio_files": [
             shel_nov15_meta,
             shel_dec01_meta,

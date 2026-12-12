@@ -169,11 +169,36 @@ class TestWebExport(unittest.TestCase):
         self.assertEqual(used_keys - es_keys, set(), "Missing keys in I18N.es")
         self.assertEqual(used_keys - en_keys, set(), "Missing keys in I18N.en")
 
-        # No stale unused scalar keys (excluding structured arrays myths / hypotheses_en)
-        extra_es = es_keys - used_keys - {"myths"}
-        extra_en = en_keys - used_keys - {"myths", "hypotheses_en"}
+        # No stale unused scalar keys (excluding structured arrays)
+        extra_es = es_keys - used_keys - {"myths", "timeline", "limits"}
+        extra_en = en_keys - used_keys - {"myths", "timeline", "limits", "hypotheses_en"}
         self.assertEqual(extra_es, set(), f"Unused keys in I18N.es: {extra_es}")
         self.assertEqual(extra_en, set(), f"Unused keys in I18N.en: {extra_en}")
+
+        # Verify bilingual structured editorial blocks parity (10 timeline, 7 myths, 3 data limits)
+        for block_name, expected_len in (("timeline", 10), ("myths", 7), ("limits", 3)):
+            for lang_name, blk in (("es", es_block), ("en", en_block)):
+                m_blk = re.search(rf"{block_name}:\s*\[(.*?)\n      \],", blk, flags=re.S)
+                self.assertIsNotNone(m_blk, f"Missing {block_name} in {lang_name}")
+                assert m_blk is not None
+                n_items = len(re.findall(r"\n        \{", m_blk.group(1)))
+                self.assertEqual(
+                    n_items,
+                    expected_len,
+                    f"Expected {expected_len} entries in {lang_name}.{block_name}, got {n_items}",
+                )
+
+        # OpenGraph social preview card (1200x630) and favicon SVG
+        from PIL import Image
+
+        self.assertIn('property="og:image" content="og-preview.png"', html)
+        self.assertIn('name="twitter:card" content="summary_large_image"', html)
+        self.assertIn('href="favicon.svg"', html)
+        self.assertTrue((docs_dir / "favicon.svg").is_file())
+        og_path = docs_dir / "og-preview.png"
+        self.assertTrue(og_path.is_file(), "Missing docs/og-preview.png")
+        with Image.open(og_path) as im:
+            self.assertEqual(im.size, (1200, 630))
 
         # 3. Pointer/touch support on canvases and HTML escaping helper present
         self.assertIn('addEventListener("pointerdown"', js)

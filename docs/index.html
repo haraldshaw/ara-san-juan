@@ -8,6 +8,15 @@
   <meta property="og:title" content="ARA San Juan (S-42) · Reconstrucción Geofísica Interactiva">
   <meta property="og:description" content="Escuchá los sismómetros reales a 6.000 km, probá la física de implosión vs. torpedo y explorá el cañón submarino donde pasó el Atlantis a 85 m del pecio.">
   <meta property="og:type" content="website">
+  <meta property="og:image" content="og-preview.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="ARA San Juan (S-42): onda sísmica real en Isla Santa Elena (5.988 km), doble colapso de 35,65 m y sobrevuelo del R/V Atlantis a 85,4 m.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="ARA San Juan (S-42) · Reconstrucción Geofísica Interactiva">
+  <meta name="twitter:description" content="Escuchá los sismómetros reales a 6.000 km y probá con datos abiertos la física de implosión vs. torpedo.">
+  <meta name="twitter:image" content="og-preview.png">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -19,6 +28,7 @@
       </div>
       <nav class="nav-links" aria-label="Navegación principal">
         <a href="#veredicto" data-i18n="nav_verdict">Veredicto</a>
+        <a href="#cronologia" data-i18n="nav_timeline">Cronología</a>
         <a href="#audio" data-i18n="nav_audio">Audio sísmico</a>
         <a href="#fisica" data-i18n="nav_physics">Implosión vs. Torpedo</a>
         <a href="#ruta" data-i18n="nav_route">Ruta y Temporal</a>
@@ -70,6 +80,19 @@
             <div class="kpi-sub" data-i18n="kpi3_sub"></div>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- TIMELINE: THE 12 CRITICAL HOURS + SEARCH -->
+    <section id="cronologia">
+      <div class="container">
+        <div class="eyebrow">
+          <span class="eyebrow-dot"></span>
+          <span data-i18n="tl_eyebrow">Cronología documentada · Anexo I Comisión Bicameral (2019)</span>
+        </div>
+        <h2 data-i18n="tl_title">Las 12 horas críticas y el año de búsqueda</h2>
+        <p class="section-intro" data-i18n="tl_intro"></p>
+        <div class="timeline" id="timeline-list"></div>
       </div>
     </section>
 
@@ -473,6 +496,10 @@
             <tbody id="hyp-table-body"></tbody>
           </table>
         </div>
+
+        <h3 style="margin:2.2rem 0 0.45rem;" data-i18n="limits_title">Qué datos NO existen abiertos (límites honestos)</h3>
+        <p class="section-intro" style="margin-bottom:0.8rem;" data-i18n="limits_intro"></p>
+        <div class="limits-grid" id="limits-grid"></div>
       </div>
     </section>
   </main>

@@ -34,6 +34,7 @@
     es: {
       doc_title: "ARA San Juan (S-42) · Reconstrucción Geofísica Interactiva",
       nav_verdict: "Veredicto",
+      nav_timeline: "Cronología",
       nav_audio: "Audio sísmico",
       nav_physics: "Implosión vs. Torpedo",
       nav_route: "Ruta y Temporal",
@@ -57,6 +58,83 @@
       kpi3_label: "Sobrevuelo directo del R/V Atlantis",
       kpi3_sub:
         "Pasó sobre el cañón en dic. 2017, pero su píxel de 16,3 m diluyó el casco por debajo del ruido.",
+
+      tl_eyebrow: "Cronología documentada · Anexo I Comisión Bicameral (2019)",
+      tl_title: "Las 12 horas críticas y el año de búsqueda",
+      tl_intro:
+        "Qué pasó hora por hora entre el incendio en superficie durante el temporal y el hallazgo un año después (en hora argentina ART y UTC).",
+      timeline: [
+        {
+          cls: "amber",
+          time: "14 Nov · 23:42 ART (02:42 UTC)",
+          title: "Primer llamado: incendio en Baterías N.º 3",
+          desc: "En superficie ventilando bajo temporal Mar 6 (olas de 5–7 m). Reporta ingreso de agua por ventilación, principio de incendio controlado, circuito dividido, rumbo 080° a 5 nudos.",
+          src: "Anexo I Bicameral, p. 146",
+        },
+        {
+          cls: "",
+          time: "15 Nov · 00:28 ART (03:28 UTC)",
+          title: "Posición GPS rectificada en superficie",
+          desc: "Fix directo en 46°47,75′S, 60°08,88′W — a 98,38 km al SSW de donde apareció el pecio (rumbo directo hacia Mar del Plata).",
+          src: "Anexo I Bicameral, p. 148",
+        },
+        {
+          cls: "amber",
+          time: "15 Nov · 00:58 ART (03:58 UTC)",
+          title: "Llamado comandante a comandante",
+          desc: "El COFS cancela la patrulla y ordena regreso a Mar del Plata. El submarino informa olas rompiendo sobre la vela y fatiga; el COFS nunca ordena tránsito en superficie.",
+          src: "Anexo I Bicameral, p. 149",
+        },
+        {
+          cls: "",
+          time: "15 Nov · 02:11–02:49 ART (05:11–05:49 UTC)",
+          title: "Enlaces satelitales de datos (el «llamado de 800 s»)",
+          desc: "Cuatro intentos Iridium de datos (incluyendo una sesión de 13,3 min / ~800 s a las 02:49 sin transmisión de archivos), lo que implica mástil expuesto en superficie o periscopio.",
+          src: "Anexo I Bicameral, p. 151",
+        },
+        {
+          cls: "",
+          time: "15 Nov · 07:19 ART (10:19 UTC)",
+          title: "Última comunicación de voz confirmada",
+          desc: "A plano de periscopio (~18 m), rumbo 015°, 5 nudos en circuito dividido. Informa que bajarán a 40 m para descansar y luego inspeccionar el tanque de baterías.",
+          src: "Anexo I Bicameral, p. 153",
+        },
+        {
+          cls: "",
+          time: "15 Nov · 08:36 ART (11:36 UTC)",
+          title: "Último logon satelital Iridium",
+          desc: "Última señal electrónica verificada por Iridium Corp. (intento de conexión de datos sin transmisión, coincidiendo con el relevo de guardia de las 08:00).",
+          src: "Iridium Corp. / Anexo I, p. 154",
+        },
+        {
+          cls: "gap",
+          time: "15 Nov · 08:36 → 10:51 ART (2 h 15 min de silencio)",
+          title: "La ventana sin comunicaciones previa al colapso",
+          desc: "Durante estas 2 h 15 min pudo reavivarse el incendio, producirse una explosión interna de hidrógeno o pérdida de control. El escaneo sísmico regional (10:00–13:50 UTC) registra cero detonaciones externas ≥ ~105 kg TNT.",
+          src: "Escaneo II.EFI.00 + IU.TRQA.10",
+        },
+        {
+          cls: "rose",
+          time: "15 Nov · 10:51:05 ART (13:51:05 UTC)",
+          title: "Implosión hidrostática secuencial del casco",
+          desc: "Doble colapso de compartimentos separados 35,65 m (δt = 330 ms) captado por hidrófonos CTBTO y sismómetros abiertos en Malvinas, Tornquist e Isla Santa Elena (5.988 km).",
+          src: "Vergoz 2021 / EarthScope II.SHEL",
+        },
+        {
+          cls: "",
+          time: "23 Nov – 05 Dic 2017",
+          title: "Anomalía CTBTO, bomba Mk 54 y búsqueda en el cañón",
+          desc: "23 Nov: informe CTBTO. 01 Dic: carga real Mk 54 (~105 kg TNT) para calibrar. 04–05 Dic: contacto del buque chileno Cabo de Hornos (~940 m). Dic 2017: R/V Atlantis pasa a 85,4 m con píxel de 16,3 m.",
+          src: "NOAA AT39-02C / Bicameral",
+        },
+        {
+          cls: "emerald",
+          time: "16 Nov 2018 · 23:50 ART (17 Nov 02:50 UTC)",
+          title: "Confirmación del pecio por Ocean Infinity",
+          desc: "AUVs Hugin 6000 (4 cm SAS) y ROV HD35 confirman el casco resistente colapsado hacia adentro en 45°56′59″S, 59°46′22″W (932 m NCEI / 940–947 m ROV).",
+          src: "Anexo II Bicameral, pp. 161–163",
+        },
+      ],
 
       audio_eyebrow: "Hallazgo propio #1 · Audio de sismómetros reales (EarthScope / IRIS)",
       audio_title: "Escuchá la implosión comparada con una bomba real",
@@ -160,13 +238,30 @@
       myths_eyebrow: "En criollo · Preguntas frecuentes y límites de la evidencia",
       myths_title: "Mitos frecuentes frente a los datos abiertos",
       myths_intro:
-        "Respuestas cortas y frontales a las cinco preguntas que más se repiten sobre el ARA San Juan, separando lo que la física prueba de lo que sigue abierto.",
+        "Respuestas cortas y frontales a las siete preguntas que más se repiten sobre el ARA San Juan, separando lo que la física prueba de lo que sigue abierto.",
       matrix_title: "Matriz forense completa (H1 vs. H2 vs. H3)",
       th_obs: "Observable abierto",
       th_val: "Medición",
       th_h1: "H1 · Falla + Implosión",
       th_h2: "H2 · Torpedo / Explosivo",
       th_h3: "H3 · Gestión / Búsqueda",
+      limits_title: "Qué datos NO existen abiertos (límites honestos)",
+      limits_intro:
+        "Para evaluar cualquier hipótesis sin sesgos, conviene saber exactamente qué fuentes no están disponibles en archivos públicos:",
+      limits: [
+        {
+          title: "Tráfico marítimo y radar satelital (AIS / Sentinel-1)",
+          body: "Los submarinos militares no emiten AIS, los archivos históricos AIS comerciales de 2017 son pagos y Sentinel-1 no suele adquirir radar SAR de alta resolución a 600 km mar adentro. Por eso la geofísica abierta no puede rastrear presencia naval.",
+        },
+        {
+          title: "Otros buques de búsqueda (Yantar, Cabo de Hornos, Angelescu)",
+          body: "Sus batimetrías y sonares crudos no están publicados en NOAA NCEI. Nuestra auditoría multihaz cubre los archivos públicos del R/V Atlantis (AT39-02A/B/C) y la física general de sonares remolcados vs. AUV.",
+        },
+        {
+          title: "Registros crudos restringidos (CTBTO y Ocean Infinity)",
+          body: "Las ondas crudas de los hidrófonos CTBTO (HA10/HA04) y los mosaicos/videos SAS completos de Ocean Infinity son de acceso restringido; aquí se citan únicamente sus parámetros publicados en papers revisados por pares y anexos parlamentarios.",
+        },
+      ],
 
       footer_title: "Ciencia abierta, reproducible y verificable",
       footer_sources:
@@ -252,11 +347,26 @@
           a: "En lo físico, el sonar de superficie EM122 del Atlantis tiene píxeles de 16,3 × 16,4 m a 932 m de profundidad (más de dos veces la manga del casco) y los sonares remolcados desde la meseta quedan ciegos en 25%–77% del fondo del cañón. En lo institucional (H3), eso no borra las demoras documentadas en informar el incendio ni el mantenimiento vencido de la válvula E-19.",
           proof: "Resalto máx. EM122: 2,45 m < RMSE 3,86 m · Sombra AUV 9,3× menor",
         },
+        {
+          verdict: "DISPARADOR POSIBLE",
+          badge: "badge-cyan",
+          q: "6. ¿Pudo explotar hidrógeno adentro del tanque de baterías?",
+          a: "Hay que separar dos momentos. Una explosión interna de hidrógeno (agua salada + baterías de plomo-ácido, liberando H₂ y cloro) dentro del casco tiene energía acotada y NO pudo generar la señal masiva de ~428 kg eq. TNT escuchada a 6.000 km en Santa Elena. Pero SÍ es totalmente compatible como disparador entre las 08:36 y 10:51 ART que dejó sin propulsión o control al buque y lo hizo caer hasta los 550–750 m donde implosionó el casco.",
+          proof: "0 eventos externos ≥105 kg (10:00–13:50Z) · Colapso principal a 13:51:05Z",
+        },
+        {
+          verdict: "CONTROVERSIA H3",
+          badge: "badge-amber",
+          q: "7. ¿Ya sabían dónde estaba el 5/12/2017 (Cabo de Hornos)? ¿Y las «7 llamadas» o «golpes de casco»?",
+          a: "Son tres hechos distintos. Las «7 llamadas satelitales» del 18/11 fueron desmentidas formalmente por Iridium Corp. al día siguiente, y los «golpes de casco» del 20/11 se descartaron como biológicos/ruido (y Ocean Infinity revisó esa zona vacía). En cambio, el contacto metálico del buque chileno Cabo de Hornos (~4–5 Dic 2017, ~940 m) y el testimonio judicial de López Mazzeo (2020) siguen siendo el núcleo de la controversia institucional (H3) sobre por qué tardó casi un año el contrato de AUVs — cuyos datos crudos de sonar no son públicos.",
+          proof: "Iridium desmentido 19/11/2017 · Contacto Cabo de Hornos 05/12/2017 (no público)",
+        },
       ],
     },
     en: {
       doc_title: "ARA San Juan (S-42) · Interactive Open-Data Geophysical Explorer",
       nav_verdict: "Verdict",
+      nav_timeline: "Timeline",
       nav_audio: "Seismic Audio",
       nav_physics: "Implosion vs. Torpedo",
       nav_route: "Route & Storm",
@@ -280,6 +390,83 @@
       kpi3_label: "R/V Atlantis direct overflight",
       kpi3_sub:
         "Sailed right over the canyon in Dec 2017, but 16.3 m surface pixels blurred the hull below noise.",
+
+      tl_eyebrow: "Documented Timeline · Congressional Bicameral Annex I (2019)",
+      tl_title: "The 12 Critical Hours & the One-Year Search",
+      tl_intro:
+        "Hour-by-hour sequence from the surface battery fire during the storm to the discovery one year later (local Argentine ART and UTC times).",
+      timeline: [
+        {
+          cls: "amber",
+          time: "14 Nov · 23:42 ART (02:42 UTC)",
+          title: "First fault call: Battery Tank No. 3 fire",
+          desc: "Surfaced ventilating in Sea State 6 storm (5–7 m waves). Reports seawater ingress via snorkel/ventilation, incipient fire controlled, split-circuit propulsion, course 080° at 5 kn.",
+          src: "Bicameral Annex I, p. 146",
+        },
+        {
+          cls: "",
+          time: "15 Nov · 00:28 ART (03:28 UTC)",
+          title: "Rectified surface GPS fix",
+          desc: "Direct GPS position at 46°47.75′S, 60°08.88′W — 98.38 km SSW of the eventual wreck site, directly on the homeward track to Mar del Plata.",
+          src: "Bicameral Annex I, p. 148",
+        },
+        {
+          cls: "amber",
+          time: "15 Nov · 00:58 ART (03:58 UTC)",
+          title: "Commander-to-commander satellite call",
+          desc: "Submarine Force Command (COFS) cancels patrol and orders return to base. Crew reports waves breaking over the sail and fatigue; COFS never orders surface transit.",
+          src: "Bicameral Annex I, p. 149",
+        },
+        {
+          cls: "",
+          time: "15 Nov · 02:11–02:49 ART (05:11–05:49 UTC)",
+          title: "Iridium data links (the '800-second call')",
+          desc: "Four Iridium data attempts (including a 13.3-min / ~800 s session at 02:49 with no payload transfer), indicating an exposed mast on the surface or at periscope depth.",
+          src: "Bicameral Annex I, p. 151",
+        },
+        {
+          cls: "",
+          time: "15 Nov · 07:19 ART (10:19 UTC)",
+          title: "Last confirmed voice contact",
+          desc: "Submerged at periscope depth (~18 m), course 015°, 5 kn on split circuit. Reports descending to 40 m to rest and then inspect the battery tank.",
+          src: "Bicameral Annex I, p. 153",
+        },
+        {
+          cls: "",
+          time: "15 Nov · 08:36 ART (11:36 UTC)",
+          title: "Final Iridium satellite logon",
+          desc: "Last electronic trace verified by Iridium Corp. (data logon attempt without payload transfer, coinciding with the 08:00 watch relief).",
+          src: "Iridium Corp. / Annex I, p. 154",
+        },
+        {
+          cls: "gap",
+          time: "15 Nov · 08:36 → 10:51 ART (2 h 15 min silence)",
+          title: "The silent window preceding hull collapse",
+          desc: "During these 2 h 15 min a reignited fire, internal hydrogen blast, or loss of control likely occurred. Our regional seismic scan (10:00–13:50 UTC) shows zero external blasts ≥ ~105 kg TNT.",
+          src: "II.EFI.00 + IU.TRQA.10 scan",
+        },
+        {
+          cls: "rose",
+          time: "15 Nov · 10:51:05 ART (13:51:05 UTC)",
+          title: "Sequential hydrostatic hull implosion",
+          desc: "Two-compartment collapse separated by 35.65 m (δt = 330 ms) recorded by CTBTO hydrophones and open seismometers in Stanley, Tornquist, and St. Helena Island (5,988 km).",
+          src: "Vergoz 2021 / EarthScope II.SHEL",
+        },
+        {
+          cls: "",
+          time: "23 Nov – 05 Dec 2017",
+          title: "CTBTO alert, Mk 54 blast & canyon search",
+          desc: "23 Nov: CTBTO advisory. 01 Dec: real Mk 54 calibration charge (~105 kg TNT). 04–05 Dec: Chilean R/V Cabo de Hornos contact (~940 m). Dec 2017: R/V Atlantis passes 85.4 m overhead with 16.3 m pixels.",
+          src: "NOAA AT39-02C / Bicameral",
+        },
+        {
+          cls: "emerald",
+          time: "16 Nov 2018 · 23:50 ART (17 Nov 02:50 UTC)",
+          title: "Wreck confirmed by Ocean Infinity",
+          desc: "Hugin 6000 AUVs (4 cm SAS) and ROV HD35 confirm the inward-crushed pressure hull at 45°56′59″S, 59°46′22″W (932 m NCEI / 940–947 m ROV).",
+          src: "Bicameral Annex II, pp. 161–163",
+        },
+      ],
 
       audio_eyebrow: "Original Finding #1 · Real Open Seismometer Audio (EarthScope / IRIS)",
       audio_title: "Listen to the Implosion Compared Against a Real Bomb",
@@ -383,13 +570,30 @@
       myths_eyebrow: "Plain Language · Common Questions & Evidentiary Limits",
       myths_title: "Common Myths Tested Against Open Data",
       myths_intro:
-        "Direct answers to the five most frequent public questions about the ARA San Juan, drawing a sharp line between what physics proves and what remains beyond open data.",
+        "Direct answers to the seven most frequent public questions about the ARA San Juan, drawing a sharp line between what physics proves and what remains beyond open data.",
       matrix_title: "Full Forensic Matrix (H1 vs. H2 vs. H3)",
       th_obs: "Open Observable",
       th_val: "Measured Value",
       th_h1: "H1 · Failure + Implosion",
       th_h2: "H2 · Torpedo / Explosive",
       th_h3: "H3 · Ops / Search",
+      limits_title: "What Data Do NOT Exist Openly (Honest Limits)",
+      limits_intro:
+        "To evaluate every hypothesis without bias, here is what public scientific archives cannot observe:",
+      limits: [
+        {
+          title: "Maritime traffic & satellite radar (AIS / Sentinel-1)",
+          body: "Naval submarines do not broadcast AIS, commercial 2017 historical AIS archives are paywalled, and Sentinel-1 rarely acquires high-resolution SAR 600 km offshore. Open geophysics therefore cannot audit surface or submarine vessel traffic.",
+        },
+        {
+          title: "Other search vessels (Yantar, Cabo de Hornos, Angelescu)",
+          body: "Their raw multibeam and side-scan files are not published in NOAA NCEI. Our multibeam audit covers the public R/V Atlantis (AT39-02A/B/C) datasets plus general towed-sonar vs. AUV physics.",
+        },
+        {
+          title: "Restricted primary records (CTBTO & Ocean Infinity)",
+          body: "Raw CTBTO hydrophone waveforms (HA10/HA04) and Ocean Infinity's full SAS/ROV video remain restricted; this study uses only parameters published in peer-reviewed papers and parliamentary annexes.",
+        },
+      ],
 
       footer_title: "Open, Reproducible & Verifiable Science",
       footer_sources:
@@ -473,6 +677,20 @@
           q: "5. If Atlantis sailed 85 m overhead in 2017, why did it take a year?",
           a: "Physically, Atlantis's surface EM122 sonar has 16.3 × 16.4 m cells at 932 m depth (over twice the hull beam), and plateau-towed sonars lose 25%–77% of the canyon floor to acoustic shadows. Operationally (H3), physics does not erase documented communication delays or overdue valve E-19 maintenance.",
           proof: "Max EM122 bump 2.45 m < 3.86 m RMSE · AUV shadow 9.3× lower",
+        },
+        {
+          verdict: "PLAUSIBLE TRIGGER",
+          badge: "badge-cyan",
+          q: "6. Could an internal hydrogen explosion in the battery tank have caused it?",
+          a: "Two phases must be separated. An internal hydrogen blast (seawater + lead-acid batteries releasing H₂ and chlorine) inside the hull has bounded energy and could NOT radiate the ~428 kg TNT eq. acoustic pulse heard 6,000 km away at St. Helena. However, it IS fully consistent as a trigger between 08:36 and 10:51 ART that disabled propulsion or crew control, sending the boat past 550–750 m crush depth.",
+          proof: "0 external blasts ≥105 kg (10:00–13:50Z) · Main collapse at 13:51:05Z",
+        },
+        {
+          verdict: "H3 CONTROVERSY",
+          badge: "badge-amber",
+          q: "7. Did the Navy know the location on 5 Dec 2017 (Cabo de Hornos)? What about the '7 satellite calls' & 'hull knocking'?",
+          a: "Three distinct claims. The '7 satellite calls' announced on Nov 18 were formally refuted by Iridium Corp. the next day, and Nov 20 'hull knocking' sounds were ruled biological/noise (Ocean Infinity searched that site empty). By contrast, Chilean vessel Cabo de Hornos's ~940 m metallic contact (4–5 Dec 2017) and Rear Adm. López Mazzeo's 2020 court testimony remain central to the institutional controversy (H3) over why AUV contracting took nearly a year — and those raw sonar files are not public.",
+          proof: "Iridium refuted 19 Nov 2017 · Cabo de Hornos contact 5 Dec 2017 (non-public)",
         },
       ],
       hypotheses_en: [
@@ -2321,22 +2539,55 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Myths & Hypotheses Matrix Renderers
+  // Timeline, Myths, Data-Limits & Hypotheses Matrix Renderers
   // ---------------------------------------------------------------------------
-  function renderMythsAndMatrix() {
+  function renderEditorialBlocks() {
+    const tl = document.getElementById("timeline-list");
+    if (tl) {
+      tl.innerHTML = I18N[state.lang].timeline
+        .map(
+          (item) => `
+        <article class="tl-item ${escapeHtml(item.cls)}">
+          <div class="tl-time">${escapeHtml(item.time)}</div>
+          <div class="tl-title">${escapeHtml(item.title)}</div>
+          <p class="tl-desc">${escapeHtml(item.desc)}</p>
+          <div class="tl-src">${escapeHtml(item.src)}</div>
+        </article>`
+        )
+        .join("");
+    }
+
     const mGrid = document.getElementById("myth-cards");
-    const myths = I18N[state.lang].myths;
-    mGrid.innerHTML = myths
-      .map(
-        (m) => `
-      <article class="myth-card">
-        <div><span class="badge ${escapeHtml(m.badge)}">${escapeHtml(m.verdict)}</span></div>
-        <div class="myth-q">${escapeHtml(m.q)}</div>
-        <p class="myth-a">${escapeHtml(m.a)}</p>
-        <div class="myth-proof">${escapeHtml(m.proof)}</div>
-      </article>`
-      )
-      .join("");
+    if (mGrid) {
+      mGrid.innerHTML = I18N[state.lang].myths
+        .map(
+          (m) => `
+        <article class="myth-card">
+          <div><span class="badge ${escapeHtml(m.badge)}">${escapeHtml(m.verdict)}</span></div>
+          <div class="myth-q">${escapeHtml(m.q)}</div>
+          <p class="myth-a">${escapeHtml(m.a)}</p>
+          <div class="myth-proof">${escapeHtml(m.proof)}</div>
+        </article>`
+        )
+        .join("");
+    }
+
+    const limGrid = document.getElementById("limits-grid");
+    if (limGrid) {
+      limGrid.innerHTML = I18N[state.lang].limits
+        .map(
+          (lim) => `
+        <div class="limit-card">
+          <div class="limit-title">${escapeHtml(lim.title)}</div>
+          <p class="limit-body">${escapeHtml(lim.body)}</p>
+        </div>`
+        )
+        .join("");
+    }
+  }
+
+  function renderMythsAndMatrix() {
+    renderEditorialBlocks();
 
     const tbody = document.getElementById("hyp-table-body");
     const rows = state.data.hypotheses;
@@ -2769,6 +3020,7 @@
 
     hideAllTooltips();
     updateAudioButtons();
+    renderEditorialBlocks();
     if (state.data) {
       populateDynamicMetrics();
       renderRuleBars();

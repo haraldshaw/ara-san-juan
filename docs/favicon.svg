@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="ARA San Juan S-42">
+  <rect width="64" height="64" rx="14" fill="#07111c"/>
+  <rect x="2" y="2" width="60" height="60" rx="12" fill="none" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="2"/>
+  <circle cx="32" cy="32" r="21" fill="none" stroke="#38bdf8" stroke-opacity="0.22" stroke-width="1.5"/>
+  <path d="M10 34 L18 34 L22 28 L26 42 L31 16 L36 46 L40 24 L44 37 L48 34 L54 34" fill="none" stroke="#34d399" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
