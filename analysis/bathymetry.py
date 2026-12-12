@@ -92,12 +92,12 @@ def multibeam_footprint_m(
     beam_across_deg: float = 1.0,
 ) -> tuple[float, float, float]:
     """Compute (along_track_m, across_track_m, area_m2) footprint of a hull-mounted MBES beam."""
-    if depth_m <= 0.0:
-        raise ValueError("depth_m must be positive")
-    if not (0.0 <= off_nadir_deg < 89.0):
-        raise ValueError("off_nadir_deg must be in [0, 89)")
-    if beam_along_deg <= 0.0 or beam_across_deg <= 0.0:
-        raise ValueError("beam widths must be positive")
+    if not (math.isfinite(depth_m) and depth_m > 0.0):
+        raise ValueError("depth_m must be finite and positive")
+    if not (math.isfinite(off_nadir_deg) and 0.0 <= off_nadir_deg < 89.0):
+        raise ValueError("off_nadir_deg must be finite and in [0, 89)")
+    if not (math.isfinite(beam_along_deg) and math.isfinite(beam_across_deg) and beam_along_deg > 0.0 and beam_across_deg > 0.0):
+        raise ValueError("beam widths must be finite and positive")
     th = math.radians(off_nadir_deg)
     ba = math.radians(beam_along_deg)
     bc = math.radians(beam_across_deg)
@@ -177,25 +177,33 @@ def raycast_shadow_fraction(
     rim_elevation_m: float = -845.0,
     altitude_m: float = 50.0,
     floor_threshold_m: float = -895.0,
+    target_mask: np.ndarray | None = None,
 ) -> float:
     """Exact 2D-projected 3D straight-ray shadow fraction across canyon floor cells.
 
     Marches each ray in fixed metric steps (<= 0.5 * dx_m) along the exact straight
     line of sight from target cell (x_t, y_t, z_t) toward the sensor without
     angle-distorting range clamps. Averages blockage over both ±across_unit looks.
+    When `target_mask` is supplied, only masked floor cells are evaluated as targets
+    while rays march across the full surrounding DEM (preventing crop-edge bias).
     """
-    if dx_m <= 0.0:
-        raise ValueError("dx_m must be positive")
-    if not (0.0 < grazing_deg < 90.0):
-        raise ValueError("grazing_deg must lie strictly in (0, 90)")
+    if not (math.isfinite(dx_m) and dx_m > 0.0):
+        raise ValueError("dx_m must be finite and positive")
+    if not (math.isfinite(grazing_deg) and 0.0 < grazing_deg < 90.0):
+        raise ValueError("grazing_deg must be finite and strictly in (0, 90)")
+    if not (math.isfinite(altitude_m) and altitude_m > 0.0):
+        raise ValueError("altitude_m must be finite and positive")
     u_norm = math.hypot(across_unit[0], across_unit[1])
-    if u_norm <= 0.0:
-        raise ValueError("across_unit must have non-zero norm")
+    if not (math.isfinite(u_norm) and u_norm > 0.0):
+        raise ValueError("across_unit must have finite non-zero norm")
     ux, uy = across_unit[0] / u_norm, across_unit[1] / u_norm
 
     ny, nx = z_grid.shape
     tan_g = math.tan(math.radians(grazing_deg))
-    floor_ys, floor_xs = np.where(np.isfinite(z_grid) & (z_grid <= floor_threshold_m))
+    floor_mask = np.isfinite(z_grid) & (z_grid <= floor_threshold_m)
+    if target_mask is not None:
+        floor_mask &= target_mask
+    floor_ys, floor_xs = np.where(floor_mask)
     if len(floor_xs) == 0:
         return 0.0
 
@@ -360,24 +368,23 @@ def analyze_canyon_and_sonar(cache_dir: Path) -> dict:
     nw_rim_z = float(np.nanmax(prof_ncei[(s_prof >= 500.0) & (s_prof <= 2000.0)]))
     local_relief_m = 0.5 * (se_rim_z + nw_rim_z) - trough_z
 
-    # 3D ray-casting shadow curves across grazing angles (using inner 6 km x 6 km box)
-    sub_mask = (np.abs(coords_m) <= 3000.0)
-    Z_sub = Z_ncei[np.ix_(sub_mask, sub_mask)]
-    Z_sub_gmrt = Z_gmrt[np.ix_(sub_mask, sub_mask)]
+    # 3D ray-casting shadow curves across grazing angles: evaluate inner ±3 km floor
+    # cells against the FULL ±6 km DEM so outward-marching AUV/towed rays never clip at edges.
+    inner_box_mask = (np.abs(X) <= 3000.0) & (np.abs(Y) <= 3000.0)
     grazing_angles = [3, 5, 7, 10, 12, 15, 20, 30, 45, 60]
     shadow_rows = []
     for g in grazing_angles:
         sh_towed = raycast_shadow_fraction(
-            Z_sub, step_m, g, "plateau_towed", (ux, uy), rim_elevation_m=-845.0, altitude_m=50.0
+            Z_ncei, step_m, g, "plateau_towed", (ux, uy), rim_elevation_m=-845.0, altitude_m=50.0, target_mask=inner_box_mask
         )
         sh_auv = raycast_shadow_fraction(
-            Z_sub, step_m, g, "terrain_auv", (ux, uy), altitude_m=60.0
+            Z_ncei, step_m, g, "terrain_auv", (ux, uy), altitude_m=60.0, target_mask=inner_box_mask
         )
         sh_surf = raycast_shadow_fraction(
-            Z_sub, step_m, g, "surface", (ux, uy)
+            Z_ncei, step_m, g, "surface", (ux, uy), target_mask=inner_box_mask
         )
         sh_gmrt_towed = raycast_shadow_fraction(
-            Z_sub_gmrt, step_m, g, "plateau_towed", (ux, uy), rim_elevation_m=-845.0, altitude_m=50.0
+            Z_gmrt, step_m, g, "plateau_towed", (ux, uy), rim_elevation_m=-845.0, altitude_m=50.0, target_mask=inner_box_mask
         )
         shadow_rows.append(
             {

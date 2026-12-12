@@ -24,9 +24,9 @@ python3 -m venv .venv
 | [`bathymetry.py`](bathymetry.py) | Auditoría de registro NCEI EM122 vs. GMRT/GEBCO, morfología del cañón detendenciada por plano de bordes, trazado de rayos 3D de paso métrico fijo sin *clamping*, huella de haz del R/V *Atlantis* y 9 perfiles geodésicos SOFAR (incluyendo `II.SHEL`). |
 | [`seismic.py`](seismic.py) | Deconvolución instrumental (StationXML) y rotación Z-R-T en MiniSEED reales: onda *T* en `II.SHEL` (pozo `00` + `10`, control unificado 1C de 8 días + 01 Dic, razón calibrada 3C), ondas `Pn/Pg` `3,5–5,0 Hz` en `IU.TRQA` e `II.EFI.00`, escaneo conjunto H2 con retardo pareado `15–45 s` calibrado con la Mk 54 del 01/12, y falsos positivos de control (`II.SUR`, sismo USGS Chile). |
 | [`physics.py`](physics.py) | Ajuste no lineal libre + test F + ΔBIC + *jackknife* de la anisotropía cepstral, ecuación de burbuja Willis-Cole (validación 01 Dic y torpedos), balance hidrostático $P \cdot V_{\text{aire}}$ (falsación de Bruce Rule) y dispersión gravitacional de restos. |
-| [`figures.py`](figures.py) | Generación de las 5 láminas PNG finales en [`figures/`](../figures) sin literales desfasados. |
-| [`run.py`](run.py) | Orquestador único reproducible (soporta `--verify` para validar la caché contra `results/sources.sha256` diferenciando fuentes deterministas de APIs con encabezados dinámicos como StationXML/NetCDF4/USGS/Open-Meteo). |
-| `test_*.py` | 26 pruebas unitarias y de regresión rápidas (~0,14 s) sobre validación de descargas, geodesia, física de doblete/Willis-Cole, trazado de rayos 3D, coincidencia pareada 15–45 s, Rayleigh, DSP sísmico e invariantes negativos. |
+| [`figures.py`](figures.py) | Generación de las 5 láminas PNG finales en [`figures/`](../figures). |
+| [`run.py`](run.py) | Orquestador único reproducible (soporta `--verify`, con fallo cerrado si falta `results/sources.sha256` o si muta un archivo determinista —incluidos los grids NetCDF de GMRT—, distinguiendo únicamente las APIs con encabezados dinámicos: StationXML, USGS, Open-Meteo y CAWCR NetCDF4). |
+| `test_*.py` | 27 pruebas unitarias y de regresión rápidas (~0,15 s) sobre validación de descargas/cabeceras binarias, geodesia, física de doblete/Willis-Cole, trazado de rayos 3D, coincidencia pareada 15–45 s, Rayleigh, DSP sísmico e invariantes negativos. |
 
 ## Criterios metodológicos y salvedades
 

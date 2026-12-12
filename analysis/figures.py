@@ -106,12 +106,12 @@ def plot_kinematics(cache_dir: Path, pos_df, dr_sens, out_path: Path) -> None:
         arrowprops=dict(arrowstyle="->", color="#FCA5A5", lw=1.2),
         bbox=dict(boxstyle="round,pad=0.3", fc=C_RED, ec="white", alpha=0.9),
     )
-    ax.set_xlim(-61.35, -58.65)
-    ax.set_ylim(-47.05, -45.15)
+    ax.set_xlim(-61.55, -58.65)
+    ax.set_ylim(-47.12, -45.15)
     ax.set_xlabel("Longitud (°)")
     ax.set_ylabel("Latitud (°)")
     ax.set_title("A. Talud Patagónico: Posición GPS 00:28, Estima 080°→015° y Localizaciones Acústicas")
-    ax.legend(loc="lower left", fontsize=7.5, framealpha=0.93)
+    ax.legend(loc="lower left", fontsize=7.1, framealpha=0.93)
     ax.grid(alpha=0.2, color="white")
 
     # Panel B: Localization error comparison (horizontal bar chart)
@@ -233,7 +233,7 @@ def plot_storm(storm: dict, out_path: Path) -> None:
     ax2.xaxis.set_major_locator(mdates.HourLocator(interval=6))
 
     fig.suptitle(
-        "Verificación Meteorológica Independiente (14–16 Nov 2017): El Pico del Temporal Coincide al Minuto con la Falla",
+        "Verificación Meteorológica Independiente (14–16 Nov 2017): Ciclón y Oleaje en la Noche de la Falla",
         fontsize=11.8,
         fontweight="bold",
         y=0.985,
@@ -328,8 +328,8 @@ def plot_canyon_and_sonar(cache_dir: Path, bathy: dict, out_path: Path) -> None:
     axB.annotate(
         f"R/V Atlantis AT39-02C (z=0 m)\npasó a {at_c['closest_approach_m']:.0f} m (haz {at_c['footprint_along_m']:.1f}×{at_c['footprint_across_m']:.1f} m)\n→ casco diluido ({at_c['beam_averaged_hull_bump_m']:.2f} m < RMSE {bathy['at39_02a_overlap_rmse_m']:.2f} m)",
         xy=(0.08, bathy["wreck_z_ncei_m"] + 15),
-        xytext=(0.55, -765),
-        fontsize=7.6,
+        xytext=(0.28, -768),
+        fontsize=7.4,
         bbox=dict(boxstyle="round,pad=0.3", fc="#EFF6FF", ec=C_BLUE),
         arrowprops=dict(arrowstyle="->", color=C_BLUE, lw=1.2, ls="-."),
     )
@@ -408,10 +408,10 @@ def plot_seismic(cache_dir: Path, shel: dict, reg: dict, ctrl: dict, basin_df, o
     m15 = (wf["t_nov15"] >= -120) & (wf["t_nov15"] <= 120)
     m01 = (wf["t_dec01"] >= -120) & (wf["t_dec01"] <= 120)
 
-    # Panel A (top-left): II.SHEL Nov 15 vs Dec 1 on IDENTICAL amplitude scale
+    # Panel A (top-left): II.SHEL Nov 15 vs Dec 1 on IDENTICAL amplitude scale (1C Z, 2-9 Hz)
     axA = fig.add_subplot(gs[0, 0])
-    axA.plot(wf["t_nov15"][m15], wf["z_nov15_nms"][m15] + 420, color=C_RED, lw=0.75, label=f"15 Nov ARA San Juan (SNR 3C={shel['snr_3c_10']:.2f}, Z={shel['z_mad_z10_cal']:.0f}, PGV={shel['pgv_z_nms']:.0f} nm/s)")
-    axA.plot(wf["t_dec01"][m01], wf["z_dec01_nms"][m01] - 240, color=C_BLUE, lw=0.75, label=f"01 Dic Mk 54 ~105 kg TNT (misma escala; SNR 3C={shel['dec01_snr_3c']:.2f})")
+    axA.plot(wf["t_nov15"][m15], wf["z_nov15_nms"][m15] + 420, color=C_RED, lw=0.75, label=f"15 Nov S-42 (1C Z SNR={shel['snr_1c_nov15_ctrl_metric']:.2f}, Z={shel['z_mad_1c_nov15_ctrl_metric']:.1f}, PGV={shel['pgv_z_nms']:.0f} nm/s)")
+    axA.plot(wf["t_dec01"][m01], wf["z_dec01_nms"][m01] - 240, color=C_BLUE, lw=0.75, label=f"01 Dic Mk 54 ~105 kg TNT (misma escala; 1C SNR={shel['snr_1c_dec01_ctrl_metric']:.2f}, 3C={shel['dec01_snr_3c']:.2f})")
     axA.axvline(0, color="#0F172A", ls="--", lw=0.9, alpha=0.65)
     axA.axhline(420, color=C_SLATE, lw=0.4, alpha=0.4)
     axA.axhline(-240, color=C_SLATE, lw=0.4, alpha=0.4)
@@ -566,7 +566,11 @@ def plot_implosion_vs_torpedo(cep: dict, willis: dict, energy: dict, reg: dict, 
     jsnr = reg["h2_scan_joint_snr"]
     thr = reg["h2_coinc_threshold"]
     dec_b = reg["h2_dec01_benchmark"]
-    ev_main = reg["h2_coincident_events"][0] if reg["h2_coincident_events"] else {"efi00_snr": 0.0, "trqa10_snr": 0.0, "joint_snr": 0.0}
+    ev_main = (
+        max(reg["h2_coincident_events"], key=lambda x: x["joint_snr"])
+        if reg["h2_coincident_events"]
+        else {"efi00_snr": 0.0, "trqa10_snr": 0.0, "joint_snr": 0.0}
+    )
     axB.plot(hrs, jsnr, color="#334155", lw=1.0, label="Coincidencia pareada mín(SNR II.EFI.00, IU.TRQA.10) [retardo 15–45 s]")
     axB.axhline(thr, color=C_AMBER, ls="--", lw=1.3, label=f"Umbral calibrado ({thr:.1f}; Mk 54 ~105 kg TNT alcanzó {dec_b['joint_snr']:.2f})")
     axB.axvline(10.3167, color=C_TEAL, ls="-.", lw=1.1, label="Última llamada voz (10:19Z) / último logon Iridium (11:36Z)")

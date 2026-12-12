@@ -151,7 +151,11 @@ def main(argv: list[str] | None = None) -> None:
     print("1/6 Fetching & validating public datasets...", flush=True)
     files = fetch.prepare_all(cache_root=cache_root)
     manifest_path = RESULTS / "sources.sha256"
-    if args.verify and manifest_path.is_file():
+    if args.verify:
+        if not manifest_path.is_file():
+            raise FileNotFoundError(
+                f"Cannot verify: expected manifest {manifest_path} does not exist."
+            )
         report = fetch.verify_manifest(manifest_path, cache_root=cache_root)
         print(
             f"SHA-256 verification: {len(report['exact_match'])} exact, "
@@ -209,7 +213,10 @@ def main(argv: list[str] | None = None) -> None:
     figures.plot_seismic(cache_root, shel, reg, ctrl, basin_df, FIGURES / "sanjuan-seismic.png")
     figures.plot_implosion_vs_torpedo(cep, willis, energy, reg, FIGURES / "sanjuan-implosion-vs-torpedo.png")
 
-    print("Done! Rebuilt 5 plates, 8 CSV tables, and sources.sha256.", flush=True)
+    if args.verify:
+        print("Done! Verified sources.sha256 and rebuilt 5 plates and 8 CSV tables.", flush=True)
+    else:
+        print("Done! Rebuilt 5 plates, 8 CSV tables, and sources.sha256.", flush=True)
 
 
 if __name__ == "__main__":

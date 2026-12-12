@@ -42,9 +42,11 @@ session.mount(
     ),
 )
 
-# APIs that embed dynamic timestamps/UUIDs in headers on every download (parsed data identical)
-DYNAMIC_HEADER_SUFFIXES = (".xml", ".nc")
+# Only APIs that embed dynamic timestamps/UUIDs on every download (parsed data identical).
+# Deterministic GMRT NetCDF grids are strictly SHA-256 enforced!
+DYNAMIC_HEADER_SUFFIXES = (".xml",)
 DYNAMIC_HEADER_PREFIXES = ("seismic/usgs_", "bathymetry/openmeteo_")
+DYNAMIC_HEADER_PATHS = {"bathymetry/csiro_cawcr_ww3_20171114_16.nc"}
 
 
 def sha256_file(path: Path) -> str:
@@ -53,14 +55,16 @@ def sha256_file(path: Path) -> str:
 
 
 def validate_payload(rel_path: str, path: Path, required_json_keys: tuple[str, ...] = ()) -> None:
-    """Reject empty files, ArcGIS/API HTTP-200 error JSON payloads, and truncated XML/TIFFs."""
+    """Reject empty files, ArcGIS/API HTTP-200 error JSON payloads, and invalid binary/XML files."""
     if not path.is_file() or path.stat().st_size == 0:
         raise ValueError(f"Empty download for {rel_path}")
     if rel_path.endswith(".json"):
         data = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(data, dict) and "error" in data:
             raise ValueError(f"API error payload in {rel_path}: {data['error']}")
-        if isinstance(data, dict):
+        if required_json_keys:
+            if not isinstance(data, dict):
+                raise ValueError(f"Expected JSON object in {rel_path}, got {type(data).__name__}")
             for key in required_json_keys:
                 if key not in data:
                     raise ValueError(f"Missing required key {key!r} in {rel_path}")
@@ -74,6 +78,14 @@ def validate_payload(rel_path: str, path: Path, required_json_keys: tuple[str, .
         magic = path.read_bytes()[:4]
         if magic not in (b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+"):
             raise ValueError(f"Invalid GeoTIFF magic bytes in {rel_path}: {magic!r}")
+    elif rel_path.endswith(".nc"):
+        magic = path.read_bytes()[:8]
+        if not (magic.startswith(b"CDF") or magic == b"\x89HDF\r\n\x1a\n"):
+            raise ValueError(f"Invalid NetCDF/HDF5 magic bytes in {rel_path}: {magic!r}")
+    elif rel_path.endswith(".mseed"):
+        head = path.read_bytes()[:48]
+        if len(head) < 48 or not head[:6].isdigit() or head[6:7] not in (b"D", b"R", b"Q", b"M"):
+            raise ValueError(f"Invalid MiniSEED record header in {rel_path}")
 
 
 def fetch_url(
@@ -164,9 +176,13 @@ def fetch_gmrt_profile(
 
     tmp = out.with_suffix(out.suffix + ".part")
     payload = result if len(result) > 1 else next(iter(result.values()))
-    tmp.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
-    validate_payload(rel_path, tmp)
-    tmp.rename(out)
+    try:
+        tmp.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+        validate_payload(rel_path, tmp)
+        tmp.rename(out)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
     return out
 
 
@@ -174,11 +190,13 @@ def verify_manifest(manifest_path: Path, cache_root: Path | None = None) -> dict
     """Verify cached files against results/sources.sha256, flagging deterministic mismatches."""
     root = (cache_root or CACHE).resolve()
     ok, dynamic_changed, mismatches, missing = [], [], [], []
-    for line in manifest_path.read_text(encoding="utf-8").splitlines():
+    for lineno, line in enumerate(manifest_path.read_text(encoding="utf-8").splitlines(), 1):
         line = line.strip()
         if not line:
             continue
         parts = line.split()
+        if len(parts) < 3:
+            raise ValueError(f"Malformed manifest entry at line {lineno}: {line!r}")
         expected_sha, _, rel_display = parts[0], int(parts[1]), parts[2]
         rel = rel_display.removeprefix("cache/")
         fpath = root / rel
@@ -188,7 +206,11 @@ def verify_manifest(manifest_path: Path, cache_root: Path | None = None) -> dict
         actual_sha = sha256_file(fpath)
         if actual_sha == expected_sha:
             ok.append(rel)
-        elif rel.endswith(DYNAMIC_HEADER_SUFFIXES) or rel.startswith(DYNAMIC_HEADER_PREFIXES):
+        elif (
+            rel in DYNAMIC_HEADER_PATHS
+            or rel.endswith(DYNAMIC_HEADER_SUFFIXES)
+            or rel.startswith(DYNAMIC_HEADER_PREFIXES)
+        ):
             dynamic_changed.append(rel)
         else:
             mismatches.append(rel)

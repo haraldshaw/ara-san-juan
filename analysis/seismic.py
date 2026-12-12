@@ -318,7 +318,7 @@ def analyze_shel_tphase(cache_dir: Path) -> dict:
         "nov15_to_dec01_energy_lb": nov15_to_dec01_amp_lb**2,
         "multiday_controls": mc_df,
         "waveforms": {
-            "t_nov15": t_ax10,
+            "t_nov15": t_ax10 - float(peak_utc - t_center),
             "z_nov15_nms": z10_f,
             "r_nov15_nms": r10_f,
             "t_nov15_nms": t10_f,
@@ -402,6 +402,10 @@ def pairwise_coincidence_score(
     and t_trqa - t_efi strictly inside [lag_range_s[0], lag_range_s[1]] seconds.
     Returns (best_joint_snr, efi_snr_at_best, trqa_snr_at_best, best_lag_s).
     """
+    if lag_range_s[0] > lag_range_s[1]:
+        raise ValueError("lag_range_s lower bound must not exceed upper bound")
+    if not (np.all(np.isfinite(e_1hz)) and np.all(np.isfinite(t_1hz))):
+        raise ValueError("Input envelope arrays must be finite")
     best_j = 0.0
     best_e = 0.0
     best_t = 0.0
@@ -563,7 +567,8 @@ def analyze_regional_body_waves_and_h2(cache_dir: Path) -> dict:
     coinc_events.sort(key=lambda x: -x[3])
     dedup = []
     for item in coinc_events:
-        if all(abs(item[0] - k[0]) > 60 for k in dedup):
+        # 120 s deduplication window collapses trailing crustal Sn/Lg coda sidelobes of the same event
+        if all(abs(item[0] - k[0]) > 120 for k in dedup):
             dedup.append(item)
     dedup.sort(key=lambda x: x[0])
 
